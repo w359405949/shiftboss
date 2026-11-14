@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from shiftboss import config
+from shiftboss.taskbook import SCAFFOLD_DELIVERY
 
 CODE_SUFFIXES = ('py', 'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs',
                  'go', 'rs', 'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'kt', 'swift',
@@ -21,6 +22,16 @@ def _git(git_dir: Path, *args: str) -> str:
     if result.returncode:
         raise ValueError(result.stderr.strip() or 'Cannot read main history')
     return result.stdout
+
+
+def _report_count(git_dir: Path, commit: str, paths: set[str]) -> int:
+    scaffold = SCAFFOLD_DELIVERY.split()
+    count = 0
+    for path in paths:
+        content = _git(git_dir, 'show', f'{commit}:{path}').split()
+        if content and content != scaffold:
+            count += 1
+    return count
 
 
 @lru_cache(maxsize=16)
@@ -38,14 +49,16 @@ def _snapshot(git_dir: Path, head: str) -> dict:
                    '--name-only', span, '--', ':(glob)shiftboss/plans/*/delivery.md')
     # One intake may update several task deliveries; count each once per commit.
     count = 0
+    commit = head
     paths: set[str] = set()
     for line in changes.splitlines():
         if line.startswith('COMMIT '):
-            count += len(paths)
+            count += _report_count(git_dir, commit, paths)
             paths.clear()
+            commit = line.removeprefix('COMMIT ')
         elif DELIVERY.fullmatch(line):
             paths.add(line)
-    count += len(paths)
+    count += _report_count(git_dir, commit, paths)
     return {'report_only_intakes': count, 'last_code_commit': last_code,
             'last_code_time': int(last[1]) if last else None}
 

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from shiftboss import delivery_progress as progress
+from shiftboss.taskbook import SCAFFOLD_DELIVERY
 
 
 class DeliveryProgress(unittest.TestCase):
@@ -40,6 +41,25 @@ class DeliveryProgress(unittest.TestCase):
         self.commit('docs/progress.md', 'explanation\n')
         self.assertEqual(self.count(), 2)
         self.assertEqual(self.count(), 2)
+
+    def test_new_task_scaffolds_do_not_count_but_actual_reports_do(self):
+        for number in range(5):
+            self.report(f'task-{number}', SCAFFOLD_DELIVERY)
+        self.assertEqual(self.count(), 0)
+        self.assertNotIn('⚠', '\n'.join(progress.summary(self.root, self.git_dir)))
+        self.report('task-0', '执行状态：停下\n\nBlocked on a missing input.\n')
+        self.assertEqual(self.count(), 1)
+
+    def test_mixed_intake_ignores_whitespace_only_scaffold_changes(self):
+        self.report('new-task', SCAFFOLD_DELIVERY)
+        scaffold = self.root / 'shiftboss/plans/new-task/delivery.md'
+        scaffold.write_text('\n' + SCAFFOLD_DELIVERY + '\n')
+        report = self.root / 'shiftboss/plans/worker/delivery.md'
+        report.parent.mkdir(parents=True)
+        report.write_text('执行状态：停下\n\nCompiler failure.\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'one report and a template update')
+        self.assertEqual(self.count(), 1)
 
     def test_source_integration_resets_and_new_report_starts_next_streak(self):
         self.report('one')
