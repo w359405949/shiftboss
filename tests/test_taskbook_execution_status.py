@@ -14,6 +14,11 @@ class ExecutionStatusTests(unittest.TestCase):
     def test_empty_template_preserves_existing_progress_status(self):
         self.assertEqual(execution_status(SCAFFOLD_DELIVERY), "进展")
 
+    def test_combined_contract_and_appended_delivery(self):
+        contract = "# 合同\n- 状态：完成\n\n"
+        self.assertEqual(execution_status(contract + SCAFFOLD_DELIVERY + "执行状态：完成\n"), "完成")
+        self.assertEqual(execution_status(contract + SCAFFOLD_DELIVERY), "进展")
+
     def test_edited_template_is_not_discarded(self):
         edited = SCAFFOLD_DELIVERY.replace("## 做成了什么", "## 做成了什么\n已交付第一段源码")
         self.assertEqual(execution_status(edited + "执行状态：完成\n"), "进展")

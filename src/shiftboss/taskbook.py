@@ -358,10 +358,11 @@ def execution_status(text: str | None) -> str | None:
     body = (text or "").lstrip()
     # A retained, untouched empty template is not a second execution report.
     # Keep normal first-status parsing when any of its contents were edited.
-    if body.startswith(SCAFFOLD_DELIVERY):
-        appended = body[len(SCAFFOLD_DELIVERY):].lstrip()
+    scaffold_at = body.find(SCAFFOLD_DELIVERY)
+    if scaffold_at >= 0:
+        appended = body[scaffold_at + len(SCAFFOLD_DELIVERY):].lstrip()
         if appended:
-            body = appended
+            body = body[:scaffold_at] + appended
     match = re.search(r"^(?:执行状态|交付信号|信号|Status)[:：]\s*`?(\S+?)`?\s*$", body, re.M | re.I)
     word = match.group(1) if match else ""
     word = ENGLISH_STATUSES.get(word.lower(), word)
