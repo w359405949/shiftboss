@@ -355,7 +355,14 @@ def execution_status(text: str | None) -> str | None:
 
     与表头的调度状态对称。存量交回写作「信号：」「交付信号：」，英文交回写作 `Status: done`，一并认。
     """
-    match = re.search(r"^(?:执行状态|交付信号|信号|Status)[:：]\s*`?(\S+?)`?\s*$", text or "", re.M | re.I)
+    body = (text or "").lstrip()
+    # A retained, untouched empty template is not a second execution report.
+    # Keep normal first-status parsing when any of its contents were edited.
+    if body.startswith(SCAFFOLD_DELIVERY):
+        appended = body[len(SCAFFOLD_DELIVERY):].lstrip()
+        if appended:
+            body = appended
+    match = re.search(r"^(?:执行状态|交付信号|信号|Status)[:：]\s*`?(\S+?)`?\s*$", body, re.M | re.I)
     word = match.group(1) if match else ""
     word = ENGLISH_STATUSES.get(word.lower(), word)
     return word if word in EXECUTION_STATUSES else None
