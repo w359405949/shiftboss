@@ -22,7 +22,8 @@ def clock(epoch: float) -> str:
 
 
 def phase_lines(git_dir) -> list[str]:
-    return phase.summary(phase.read(config.control_dir(git_dir)))
+    from shiftboss.phase_progress import refresh
+    return phase.summary(refresh(phase.read(config.control_dir(git_dir))))
 
 
 def bell_lines() -> list[str]:
