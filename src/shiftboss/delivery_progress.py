@@ -69,7 +69,7 @@ def snapshot(git_dir: Path) -> dict:
     return dict(_snapshot(git_dir.resolve(), head))
 
 
-def summary(repo: Path, git_dir: Path) -> list[str]:
+def summary(repo: Path, git_dir: Path, *, actions: list[str] | None = None) -> list[str]:
     if not config.automation('delivery_progress', repo):
         return ['【交付推进：关】']
     try:
@@ -83,5 +83,7 @@ def summary(repo: Path, git_dir: Path) -> list[str]:
     lines.append('- 最近源码合入｜' + (datetime.fromtimestamp(when).strftime('%m-%d %H:%M')
                                       if when is not None else '尚无记录'))
     if count >= threshold:
+        if actions is not None:
+            actions.append(f'连续仅报告合入 {count} 次')
         lines.append('- ⚠ 源码集成停滞｜连续交回未带来源码合入；先处理阻塞，停止重复取证；判断不清时用 ask 提请用户决定。')
     return lines

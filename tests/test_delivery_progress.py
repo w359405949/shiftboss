@@ -5,6 +5,7 @@ import unittest
 
 from shiftboss import delivery_progress as progress
 from shiftboss.taskbook import SCAFFOLD_DELIVERY
+from shiftboss.hooks.show_brief import grew, parse
 
 
 class DeliveryProgress(unittest.TestCase):
@@ -108,6 +109,30 @@ class DeliveryProgress(unittest.TestCase):
         self.assertNotIn('⚠', '\n'.join(progress.summary(self.root, self.git_dir)))
         self.commit('shiftboss.toml', '[automation]\ndelivery_progress = false\n')
         self.assertEqual(progress.summary(self.root, self.git_dir), ['【交付推进：关】'])
+
+    def test_warning_enters_stop_actions_and_only_growing_streak_realerts(self):
+        self.commit('shiftboss.toml', '[brief]\nreport_only_warning_after = 2\n')
+        self.report('one')
+        actions = []
+        progress.summary(self.root, self.git_dir, actions=actions)
+        self.assertEqual(actions, [])
+        self.report('two')
+        progress.summary(self.root, self.git_dir, actions=actions)
+        self.assertEqual(actions, ['连续仅报告合入 2 次'])
+        before = parse('；'.join(actions))
+        self.assertTrue(grew(before, {}))
+        self.assertFalse(grew(before, before))
+        self.report('three')
+        actions = []
+        progress.summary(self.root, self.git_dir, actions=actions)
+        self.assertTrue(grew(parse('；'.join(actions)), before))
+        self.commit('src/app.ts', 'export const value = 5;\n')
+        actions = []
+        progress.summary(self.root, self.git_dir, actions=actions)
+        self.assertEqual(actions, [])
+        self.commit('shiftboss.toml', '[automation]\ndelivery_progress = false\n')
+        progress.summary(self.root, self.git_dir, actions=actions)
+        self.assertEqual(actions, [])
 
     def test_task_evidence_scripts_do_not_masquerade_as_product_code(self):
         self.report('one')

@@ -32,7 +32,7 @@ class GroupedReminders(unittest.TestCase):
             self.assertEqual(len(todo.line_waits(Path('/repo'), Path('/remote'), 'alpha')), 1)
             self.assertEqual(todo.line_waits(Path('/repo'), Path('/remote'), 'beta'), [])
 
-    def summary(self, actual_dependency=False):
+    def summary(self, actual_dependency=False, progress_actions=()):
         root = Path('/repo')
         books = {name: SimpleNamespace(name=name, meta=lambda: {}, delivery_text=lambda: '执行状态：停下')
                  for name in ['alpha', 'beta']}
@@ -53,6 +53,10 @@ class GroupedReminders(unittest.TestCase):
             mock('shiftboss.todo.load', return_value=grouped)
             mock('shiftboss.brief.decisions.pending', return_value=[])
             mock('shiftboss.brief.branch_merged', return_value=True)
+            def delivery_summary(repo, git_dir, *, actions):
+                actions.extend(progress_actions)
+                return []
+            mock('shiftboss.delivery_progress.summary', side_effect=delivery_summary)
             mock('shiftboss.dispatch.read_quota', return_value=20)
             mock('shiftboss.automerge.awaiting', return_value={})
             mock('shiftboss.automerge.unreviewed', return_value=[])
@@ -83,6 +87,11 @@ class GroupedReminders(unittest.TestCase):
         self.assertIn('【待核对】0', text)
         self.assertIn('real prerequisite', text)
         self.assertIn('分支待核', text)
+
+    def test_report_streak_warning_is_in_the_action_header(self):
+        text = self.summary(progress_actions=['连续仅报告合入 6 次'])
+        actions = next(line for line in text.splitlines() if line.startswith('【该你处理】'))
+        self.assertIn('连续仅报告合入 6 次', actions)
 
 
 if __name__ == '__main__':

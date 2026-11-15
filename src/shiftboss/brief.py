@@ -296,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     git_dir = inbox.origin_git_dir(repo)
     rows, ledger, _active, _live = inbox.status_rows(repo, git_dir)
     out = phase_lines(git_dir)
-    out += delivery_progress.summary(repo, git_dir)
+    progress_actions: list[str] = []
+    out += delivery_progress.summary(repo, git_dir, actions=progress_actions)
     # 待你定始终显示：空时写「无」，用户据此区分「确实没有」与「没显示出来」。
     asks = decisions.pending(repo)
     out.append(f"【待你定】{len(asks)}" if asks else "【待你定】：无")
@@ -377,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     from shiftboss import idle_audit
     items = actionable(review, merged, ready, todos, bell, verify, patrol_lines, automerged,
                        stale, docs_drift(repo), audit=idle_audit.pending(repo, git_dir), draining=draining)
+    items += progress_actions
     print(f"【时间】{datetime.now():%Y-%m-%d %H:%M}")
     # 该你处理放在最前：派活方每次收尾前据此逐项处理，钩子也据此拦下收尾。
     print(f"【该你处理】{'；'.join(items)}" if items else "【该你处理】：无")
