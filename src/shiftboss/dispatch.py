@@ -1245,7 +1245,8 @@ def _main(argv: list[str] | None = None) -> int:
         # （它进去看得见 contract / rounds / delivery 各是谁的），单文件给那个 .md。
         taskbook=book.rel(REPO) + ("/" if book.is_dir else ""))
 
-    prompt += (f"\n交付前按任务书表头「快速检查」执行 `shiftboss check --task {book.name}`；"
+    prompt += (f"\n提交钩子检查暂存源码的语法与转译。交付前按任务书表头「快速检查」"
+               f"运行 `shiftboss check --task {book.name}`。"
                f"用 `shiftboss taskbook show {book.name} --checks` 查看实际命令。\n")
     print(f"任务书 : {args.taskbook}（状态 {status}）")
     print(f"执行方 : {executor}")

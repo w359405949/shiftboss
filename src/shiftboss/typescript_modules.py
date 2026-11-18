@@ -32,13 +32,47 @@ def source_module(path: Path) -> Path:
     return candidate if candidate.is_file() else path
 
 
-_SCRIPT = r"""
+_SYNTAX_SETUP = r"""
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve, relative} from 'node:path';
 import {SourceTextModule} from 'node:vm';
 const [compiler, root, ...requested] = process.argv.slice(2);
 const ts = createRequire(import.meta.url)(compiler);
+function checkSyntax(name, text, source, errors) {
+  for (const error of source.parseDiagnostics) {
+    const position = source.getLineAndCharacterOfPosition(error.start ?? 0);
+    errors.push(`${name}:${position.line + 1}:${position.character + 1} ${ts.flattenDiagnosticMessageText(error.messageText, '\n')}`);
+  }
+  if (source.isDeclarationFile || errors.length) return null;
+  const emitted = ts.transpileModule(text, {fileName: source.fileName, reportDiagnostics: true,
+    compilerOptions: {target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext}});
+  try {
+    // 只解析模块语法，不链接、不求值。
+    new SourceTextModule(emitted.outputText, {identifier: source.fileName});
+  } catch (error) {
+    errors.push(`${name}: ${String(error.message).slice(0, 900)}`);
+  }
+  return emitted;
+}
+"""
+
+_STAGED_SYNTAX_SCRIPT = _SYNTAX_SETUP + r"""
+const result = Object.create(null);
+for (const [name, text] of Object.entries(JSON.parse(readFileSync(0, 'utf8')))) {
+  const source = ts.createSourceFile(resolve(root, name), text, ts.ScriptTarget.Latest);
+  const errors = [];
+  const emitted = checkSyntax(name, text, source, errors);
+  for (const diagnostic of emitted?.diagnostics ?? []) {
+    if (diagnostic.category !== ts.DiagnosticCategory.Error) continue;
+    errors.push(`${name}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`);
+  }
+  result[name] = {errors};
+}
+process.stdout.write(JSON.stringify(result));
+"""
+
+_SCRIPT = _SYNTAX_SETUP + r"""
 const options = {allowJs: true, moduleResolution: ts.ModuleResolutionKind.Bundler,
   module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext};
 const configName = ts.findConfigFile(root, ts.sys.fileExists);
@@ -61,23 +95,10 @@ function inspect(name, scanImports) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const entry = {imports: [], values: [], types: [], star: false, typeStar: false,
     errors: [], duplicates: []};
-  let runtimeSource = null;
   result[key(file)] = entry;
-  for (const error of source.parseDiagnostics) {
-    const position = source.getLineAndCharacterOfPosition(error.start ?? 0);
-    entry.errors.push(`${name}:${position.line + 1}:${position.character + 1} ${ts.flattenDiagnosticMessageText(error.messageText, '\n')}`);
-  }
-  if (!source.isDeclarationFile && !entry.errors.length) {
-    const emitted = ts.transpileModule(text, {fileName: file, reportDiagnostics: true,
-      compilerOptions: {target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext}});
-    runtimeSource = ts.createSourceFile(file + '.js', emitted.outputText, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    try {
-      // 使用同一 Node 的模块语法解析；不链接、不求值、不逐文件启动子进程。
-      new SourceTextModule(emitted.outputText, {identifier: file});
-    } catch (error) {
-      entry.errors.push(`${name}: ${String(error.message).slice(0, 900)}`);
-    }
-  }
+  const emitted = checkSyntax(name, text, source, entry.errors);
+  const runtimeSource = emitted &&
+    ts.createSourceFile(file + '.js', emitted.outputText, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const localTypes = new Set(source.statements.filter(statement =>
     ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement))
     .map(statement => statement.name.text));
@@ -163,11 +184,19 @@ process.stdout.write(JSON.stringify(result));
 """
 
 
-def module_details(repo: Path, names: list[str]) -> dict:
+def module_details(repo: Path, names: list[str], *, staged_sources: dict[str, bytes] | None = None) -> dict:
     if not names:
         return {}
-    for name in names:
-        source_module(repo / name)
+    if staged_sources is None:
+        for name in names:
+            source_module(repo / name)
+        script_source = _SCRIPT
+        args = sorted(set(names))
+        source_input = None
+    else:
+        script_source = _STAGED_SYNTAX_SCRIPT
+        args = []
+        source_input = json.dumps({name: staged_sources[name].decode("utf-8") for name in names})
     compiler = config.parser_path("typescript_parser", repo)
     if compiler is None:
         raise ValueError("TS 源检查须配置 merge.typescript_parser（项目 TypeScript 编译器路径），不能跳过")
@@ -178,9 +207,9 @@ def module_details(repo: Path, names: list[str]) -> dict:
         raise ValueError("找不到 node，无法检查 TypeScript 模块")
     with tempfile.TemporaryDirectory() as temp:
         script = Path(temp) / "typescript-modules.mjs"
-        script.write_text(_SCRIPT, encoding="utf-8")
-        process = subprocess.run([node, '--experimental-vm-modules', str(script), str(compiler), str(repo), *sorted(set(names))],
-                                 cwd=repo, text=True, capture_output=True, encoding="utf-8")
+        script.write_text(script_source, encoding="utf-8")
+        process = subprocess.run([node, '--experimental-vm-modules', str(script), str(compiler), str(repo), *args],
+                                 cwd=repo, input=source_input, capture_output=True, encoding="utf-8")
     if process.returncode:
         raise ValueError(f"TypeScript 模块解析失败：{process.stderr.strip()[:1200]}")
     return json.loads(process.stdout)

@@ -1,4 +1,4 @@
-"""Git 提交自动使用已有快检选择与失败判定，不执行项目编译。"""
+"""Git 提交只检查暂存内容的语法。"""
 import contextlib
 import io
 import os
@@ -20,11 +20,12 @@ class PreCommitFastChecks(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(self.root)], check=True)
         self.addCleanup(config.load.cache_clear)
 
-    def stage(self, name):
+    def stage(self, name, source='fixture\n'):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('fixture\n')
+        path.write_text(source, encoding='utf-8')
         subprocess.run(['git', '-C', str(self.root), 'add', '--', name], check=True)
+        return path
 
     def hook(self):
         stack = contextlib.ExitStack()
@@ -33,19 +34,29 @@ class PreCommitFastChecks(unittest.TestCase):
         stack.enter_context(patch.object(merge, 'REPO', self.root))
         return stack
 
-    def test_source_commit_automatically_calls_registered_checks(self):
-        self.stage('src/one.ts')
-        with self.hook(), patch.object(merge, 'run_fast_commands') as run:
+    def test_module_source_reaches_syntax_guard_without_running_task_checks(self):
+        self.stage('src/one.ts', 'export const value = 1;\n')
+        with (self.hook(), patch.object(config, 'js_module_prefixes', return_value=['src/']),
+              patch.object(merge, 'check_js_modules') as syntax,
+              patch.object(merge, 'run_fast_commands') as run):
             self.assertEqual(pre_commit.main(), 0)
-        run.assert_called_once_with(['src/one.ts'])
+        run.assert_not_called()
+        syntax.assert_called_once_with(['src/one.ts'], staged_sources={'src/one.ts': b'export const value = 1;\n'})
 
     def test_nonzero_check_rejects_commit_and_preserves_error(self):
-        self.stage('src/one.ts')
+        path = self.stage('src/one.py', 'def incomplete(\n')
+        path.write_text('pass\n')
         captured = io.StringIO()
-        with (self.hook(), contextlib.redirect_stderr(captured),
-              patch.object(merge, 'run_fast_commands', side_effect=merge.MergeError('original tsc error'))):
+        with self.hook(), contextlib.redirect_stderr(captured):
             self.assertEqual(pre_commit.main(), 1)
-        self.assertIn('original tsc error', captured.getvalue())
+        self.assertIn('src/one.py', captured.getvalue())
+
+    def test_valid_staged_javascript_ignores_invalid_worktree_text(self):
+        path = self.stage('src/one.mjs', 'export const value = 1;\n')
+        path.write_text('export const value = ;\n')
+        with (self.hook(), patch.object(config, 'js_module_prefixes', return_value=['src/']),
+              patch.object(config, 'js_parser', return_value=None)):
+            self.assertEqual(pre_commit.main(), 0)
 
     def test_report_only_commit_does_not_run_source_compiler(self):
         self.stage('shiftboss/plans/alpha/delivery.md')
@@ -62,9 +73,9 @@ class PreCommitFastChecks(unittest.TestCase):
         run.assert_not_called()
 
     def test_workflow_merge_already_checks_and_does_not_compile_twice(self):
-        self.stage('src/one.ts')
+        self.stage('src/one.py', 'def incomplete(\n')
         with (self.hook(), patch.dict(os.environ, {'MM_WORKFLOW_MERGE': '1'}),
-              patch.object(merge, 'run_fast_commands') as run):
+              patch.object(pre_commit, 'staged_syntax') as run):
             self.assertEqual(pre_commit.main(), 0)
         run.assert_not_called()
 
@@ -72,14 +83,14 @@ class PreCommitFastChecks(unittest.TestCase):
         self.stage('src/one.ts')
         (self.root / '.git/shiftboss-merge-in-flight').write_text('in-flight')
         with (self.hook(), contextlib.redirect_stderr(io.StringIO()),
-              patch.object(merge, 'run_fast_commands') as run):
+              patch.object(pre_commit, 'staged_syntax') as run):
             self.assertEqual(pre_commit.main(), 1)
         run.assert_not_called()
 
     def test_check_setup_errors_are_not_fail_open(self):
         self.stage('src/one.ts')
         with (self.hook(), contextlib.redirect_stderr(io.StringIO()),
-              patch.object(merge, 'run_fast_commands', side_effect=ValueError('invalid registry'))):
+              patch.object(config, 'js_module_prefixes', side_effect=ValueError('invalid configuration'))):
             self.assertEqual(pre_commit.main(), 1)
 
 
