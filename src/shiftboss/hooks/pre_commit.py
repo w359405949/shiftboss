@@ -1,4 +1,4 @@
-"""提交守卫：防止提交未完成合并，并检查暂存源码的语法。
+"""提交守卫：防止提交未完成合并，检查暂存语法并运行任务快检。
 
 提交的是整个索引，不是你 `git add` 的那几个路径，而 `MERGE_HEAD` 还在，
 于是那次提交直接变成合并提交——闸一步没跑完，回显却一切正常。
@@ -6,7 +6,7 @@
 这是唯一能拦住它的地方。装它的代码在 `shiftboss.bootstrap`（hook 不进 git），
 装的时候配一个 sh 外壳，由它以绝对路径起当前解释器。
 
-语法检查读取 Git 索引中的内容。任务登记的检查由交付自查与合入执行。
+语法检查读取 Git 索引中的内容。任务快检按暂存路径选择。
 """
 
 import json
@@ -16,14 +16,14 @@ import subprocess
 import sys
 
 
-def staged_syntax() -> int:
+def staged_checks() -> int:
     try:
         from shiftboss import config
-        from shiftboss.merge import check_js_modules
+        from shiftboss.merge import check_js_modules, run_fast_commands
         from shiftboss.typescript_modules import MODULE_SUFFIXES
 
         changed = os.fsdecode(subprocess.check_output([
-            "git", "diff", "--cached", "--raw", "--no-renames", "--diff-filter=ACMT", "-z",
+            "git", "diff", "--cached", "--raw", "--no-renames", "-z",
         ])).split("\0")
         modules: dict[str, bytes] = {}
         filenames = changed[1::2]
@@ -31,6 +31,8 @@ def staged_syntax() -> int:
         if any(name.endswith(MODULE_SUFFIXES) for name in filenames):
             prefixes = tuple(config.js_module_prefixes())
         for header, name in zip(changed[::2], filenames):
+            if header.endswith(" D"):
+                continue
             suffix = Path(name).suffix
             is_module = suffix in MODULE_SUFFIXES and name.startswith(prefixes)
             if suffix not in (".py", ".json") and not is_module:
@@ -49,8 +51,10 @@ def staged_syntax() -> int:
             except (SyntaxError, ValueError) as error:
                 raise ValueError(f"{name}: {error}") from error
         check_js_modules(list(modules), staged_sources=modules)
+        if filenames:
+            run_fast_commands(filenames)
     except (Exception, KeyboardInterrupt) as error:
-        print(f"[拒绝提交] 暂存语法检查未通过：{error}", file=sys.stderr)
+        print(f"[拒绝提交] 暂存快速检查未通过：{error}", file=sys.stderr)
         return 1
     return 0
 
@@ -83,7 +87,7 @@ def main() -> int:
         return 1
     lock = os.path.join(root, "shiftboss-merge-in-flight")
     if not os.path.isfile(lock):
-        return staged_syntax()
+        return staged_checks()
     with open(lock, encoding="utf-8", errors="replace") as handle:
         body = handle.read()
     print("[拒绝提交] 这个工作副本里有一次 shiftboss.merge 在飞：", file=sys.stderr)

@@ -483,7 +483,7 @@ class Verifier:
         self.index['active']={'commit':sha,'stage':stage,'started':time.time()}
         self.save()
 
-    def command(self, sha: str, label: str, command: list[str]):
+    def command(self, sha: str, label: str, command: list[str], *, idle_timeout_seconds: int = IDLE_KILL):
         if not isinstance(command,list) or not command or any(not isinstance(x,str) or not x for x in command):
             raise ValueError(f'无效命令：{label}')
         self.stage(sha,label)
@@ -492,7 +492,7 @@ class Verifier:
         start=time.monotonic()
         # 卡死才结束：按进展判断，日志连续 IDLE_KILL 秒没有新输出才算卡死；总耗时不设上限（用户要求耗时不设硬门槛，
         # 主机负载高时生成可远超预算，按总时长杀会让派生物发布不了）。页面闸照旧由自己的单页会话期限兜。
-        idle_limit=None if label.startswith('pages-') else IDLE_KILL
+        idle_limit=None if label.startswith('pages-') else idle_timeout_seconds or None
         # 外层工具日志使用派活仓库的兼容协议；命令仍在固定验证源码执行。
         with process_output.writer(log, self.repo) as output:
             env=os.environ.copy();env['PYTHONIOENCODING']='utf-8'
@@ -580,12 +580,16 @@ class Verifier:
                 report.update(test_files=[],tests=0,skipped=[])
             # unittest gates are included in the discovered suite; other gates still run.
             modules={p[:-3].replace('/','.') for p in report.get('test_files',[])}
+            from shiftboss.background_commands import checks as background_checks
             from shiftboss.named_imports_check import verification_gates
+            idle_timeouts = {tuple(item['run']): item['idle_timeout_seconds']
+                             for item in background_checks(self.workspace) if 'idle_timeout_seconds' in item}
             for number, cmd in enumerate(verification_gates(plan['gates'], self.workspace)):
                 if 'unittest' in cmd and set(cmd[cmd.index('unittest')+1:]) and set(cmd[cmd.index('unittest')+1:]) <= modules:
                     continue
                 label=f'gate-{number}'
-                result=self.command(sha,label,cmd);report['stages'][label]=result
+                options = {'idle_timeout_seconds': idle_timeouts[tuple(cmd)]} if tuple(cmd) in idle_timeouts else {}
+                result=self.command(sha,label,cmd,**options);report['stages'][label]=result
                 if result['returncode']: failures.append({'id':'stage:'+label.split('-')[0]+':'+subprocess.list2cmdline(cmd),'detail':result['log']})
             for number, cmd in enumerate(build):
                 label=f'build-{number}'

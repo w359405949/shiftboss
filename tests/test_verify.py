@@ -8,7 +8,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
+from shiftboss import verify
 from shiftboss.outputs import CATALOG, catalog_document
 from shiftboss.state import read_state, write_state
 from shiftboss.verify import Verifier, claim, show_report, state_dir
@@ -157,6 +159,25 @@ class VerificationAcceptance(unittest.TestCase):
         self.assertEqual(data['tests'],3)
         self.assertEqual(len(data['failures']),1)
         self.assertIn('deliberate import failure',data['failures'][0]['detail'])
+
+    def test_registered_background_gate_keeps_idle_setting_and_runs_once(self):
+        config = self.repo / 'shiftboss.toml'
+        command = [sys.executable, '-c', 'print("background fixture")']
+        with config.open('a', encoding='utf-8') as handle:
+            handle.write('\n[[merge.fast_commands]]\nname = "background fixture"\n'
+                         f'run = {json.dumps(command)}\nbackground = true\nidle_timeout_seconds = 0\n')
+        plan = self.repo / 'regen.json'
+        policy = json.loads(plan.read_text())
+        policy['gates'].append(command)
+        plan.write_text(json.dumps(policy))
+        source = self.commit('register existing gate for background execution')
+        self.git('push', '-q', 'origin', 'main')
+        with patch.object(verify.process_output, 'run', wraps=verify.process_output.run) as run:
+            report = Verifier(self.repo, self.workspace, publish=False).run(source, False)
+        self.assertEqual(report['failures'], [])
+        calls = [entry for entry in run.call_args_list if entry.args[0] == command]
+        self.assertEqual(len(calls), 1)
+        self.assertIsNone(calls[0].kwargs['idle_limit'])
 
     def batch(self, count, break_at=None):
         commits=[]

@@ -1,4 +1,4 @@
-"""Git 提交只检查暂存内容的语法。"""
+"""Git 提交检查暂存语法及已登记的前台快检。"""
 import contextlib
 import io
 import os
@@ -34,13 +34,16 @@ class PreCommitFastChecks(unittest.TestCase):
         stack.enter_context(patch.object(merge, 'REPO', self.root))
         return stack
 
-    def test_module_source_reaches_syntax_guard_without_running_task_checks(self):
+    def test_module_source_runs_syntax_and_registered_foreground_only(self):
         self.stage('src/one.ts', 'export const value = 1;\n')
+        items = [{'name': 'quick', 'run': ['quick'], 'when': ['src/']},
+                 {'name': 'full', 'run': ['MUST-NOT-RUN'], 'when': ['src/'], 'background': True}]
         with (self.hook(), patch.object(config, 'js_module_prefixes', return_value=['src/']),
+              patch.object(config, 'fast_commands', return_value=items),
               patch.object(merge, 'check_js_modules') as syntax,
-              patch.object(merge, 'run_fast_commands') as run):
+              patch.object(merge, 'run_until_idle', return_value=(0, '')) as run):
             self.assertEqual(pre_commit.main(), 0)
-        run.assert_not_called()
+        run.assert_called_once_with(['quick'])
         syntax.assert_called_once_with(['src/one.ts'], staged_sources={'src/one.ts': b'export const value = 1;\n'})
 
     def test_nonzero_check_rejects_commit_and_preserves_error(self):
@@ -75,7 +78,7 @@ class PreCommitFastChecks(unittest.TestCase):
     def test_workflow_merge_already_checks_and_does_not_compile_twice(self):
         self.stage('src/one.py', 'def incomplete(\n')
         with (self.hook(), patch.dict(os.environ, {'MM_WORKFLOW_MERGE': '1'}),
-              patch.object(pre_commit, 'staged_syntax') as run):
+              patch.object(pre_commit, 'staged_checks') as run):
             self.assertEqual(pre_commit.main(), 0)
         run.assert_not_called()
 
@@ -83,7 +86,7 @@ class PreCommitFastChecks(unittest.TestCase):
         self.stage('src/one.ts')
         (self.root / '.git/shiftboss-merge-in-flight').write_text('in-flight')
         with (self.hook(), contextlib.redirect_stderr(io.StringIO()),
-              patch.object(pre_commit, 'staged_syntax') as run):
+              patch.object(pre_commit, 'staged_checks') as run):
             self.assertEqual(pre_commit.main(), 1)
         run.assert_not_called()
 
