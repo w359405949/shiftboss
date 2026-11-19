@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from itertools import takewhile
 from pathlib import Path
 
 NAME = "PHASE.md"
@@ -42,6 +43,17 @@ def read(directory: Path) -> Phase:
                  hashlib.sha256(raw).hexdigest(), len(raw))
 
 
+def progress_table(text: str) -> list[str]:
+    lines = iter(text.splitlines())
+    for line in lines:
+        if line.startswith("## ") and line.rstrip().endswith("进度表"):
+            section = takewhile(lambda row: not row.startswith(("# ", "## ")), lines)
+            body = "\n".join(section).strip()
+            if body:
+                return [f"【{line[3:].strip()}】", "", *body.splitlines(), ""]
+    return []
+
+
 def summary(current: Phase) -> list[str]:
     """摘要保留进度的原始更新时间，不用简报生成时间冒充重新估算。"""
     if current.status in ("unset", "cleared"):
@@ -71,5 +83,9 @@ def summary(current: Phase) -> list[str]:
         result.append(f"- 更新于｜{short(field('更新时间') or '未填写（不是实时进度）')}")
         if basis := field("依据"):
             result.append(f"- 依据｜{short(basis)}")
+    if table := progress_table(current.text):
+        if not progress:
+            result.append(f"- 更新于｜{field('更新时间') or '未填写（不是实时进度）'}")
+        result.extend(table)
     result.append(f"- 完整文档｜{current.path}")
     return result

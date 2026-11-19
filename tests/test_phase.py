@@ -29,6 +29,22 @@ class CurrentPhase(unittest.TestCase):
             self.assertIn('发布验收', updated)
             self.assertNotIn('TS 转写', updated)
 
+    def test_brief_shows_the_current_progress_table_from_the_phase_document(self):
+        table = ('| 口径 | 当前结果 |\n| --- | ---: |\n| 正式运行包 | 756 B |\n\n'
+                 '| 项目 | 结果 |\n| --- | --- |\n| 界面 | 已发布 |')
+        self.path.write_text('# 整理数据\n目标：减少重复。\n更新时间：2026-11-19 10:38\n\n'
+                             '## 数据包优化进度表\n\n' + table + '\n\n'
+                             '## 验收安排\n仅供派活的细节。\n')
+        with patch.object(config, 'control_dir', return_value=self.control):
+            lines = '\n'.join(brief.phase_lines(self.root / 'hub.git'))
+            self.assertIn('【数据包优化进度表】\n\n' + table, lines)
+            self.assertIn('- 更新于｜2026-11-19 10:38', lines)
+            self.assertNotIn('仅供派活的细节', lines)
+            self.path.write_text(self.path.read_text().replace('756 B', '700 B'))
+            updated = '\n'.join(brief.phase_lines(self.root / 'hub.git'))
+            self.assertIn('700 B', updated)
+            self.assertNotIn('756 B', updated)
+
     def test_clear_and_delete_remove_the_old_phase(self):
         self.path.write_text('# Old phase\n')
         self.assertEqual(phase.read(self.control).status, 'active')
