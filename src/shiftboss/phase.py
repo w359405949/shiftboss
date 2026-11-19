@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-from itertools import takewhile
+from itertools import dropwhile, takewhile
 from pathlib import Path
 
 NAME = "PHASE.md"
@@ -44,13 +44,16 @@ def read(directory: Path) -> Phase:
 
 
 def progress_table(text: str) -> list[str]:
+    def is_table_row(line: str) -> bool:
+        return line.lstrip().startswith("|")
+
     lines = iter(text.splitlines())
     for line in lines:
         if line.startswith("## ") and line.rstrip().endswith("进度表"):
             section = takewhile(lambda row: not row.startswith(("# ", "## ")), lines)
-            body = "\n".join(section).strip()
-            if body:
-                return [f"【{line[3:].strip()}】", "", *body.splitlines(), ""]
+            rows = list(takewhile(is_table_row, dropwhile(lambda row: not is_table_row(row), section)))
+            if len(rows) >= 3:
+                return [f"【{line[3:].strip()}】", "", *rows, ""]
     return []
 
 
