@@ -1,5 +1,6 @@
 """巡检优先级和发布反复前进时的组内覆盖。"""
 from io import StringIO
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,11 +23,18 @@ class PatrolOrder(unittest.TestCase):
             marker.parent.mkdir(parents=True)
             marker.write_text(str(directory), encoding='utf-8')
             item = {'name': 'memory', 'run': ['check'], 'every_minutes': 0, 'skip_exit_code': 77}
-            worker.policy = lambda *_: {'periodic': [item]}
+            worker.policy = lambda workspace=None: {'periodic': [item]} if workspace else {}
             commits = iter(['one', 'two', 'three', 'four', 'five', 'six'])
             worker.checkout_tip = lambda *_: next(commits)
 
+            def read_main_plan(repo, command, path, *, check):
+                self.assertEqual((repo, command, path, check), (directory, 'show', 'main:regen.json', False))
+                return SimpleNamespace(returncode=0, stdout=json.dumps({
+                    'verification': {'patrol': {'periodic': [item]}},
+                }))
+
             with patch('shiftboss.patrol.config.automation', return_value=False), \
+                 patch('shiftboss.patrol.git', side_effect=read_main_plan), \
                  patch('shiftboss.patrol.os.getloadavg', return_value=(0, 0, 0)), \
                  patch('shiftboss.patrol.process_output.writer', side_effect=lambda *_: StringIO()), \
                  patch('shiftboss.patrol.run_until_idle', side_effect=[77, 1, 77, 1, 0, 77]), \

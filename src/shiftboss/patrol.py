@@ -24,8 +24,8 @@
     等真正通过后才消红。未声明的定时项仍以退出码 0 为通过。
 
 - 不设总时长，连续 `IDLE_KILL` 秒没有输出才判卡死（用户定 D54：以输出是否持续区分慢与卡死）；
-- 定时支线到点就在独立副本里检出 main 最新提交运行；
-- main 自上次运行未前进则跳过；退出码非 0 即红，转红时敲门铃。
+- 定时支线读取 main 的计划，到点就在独立副本里检出 main 最新提交运行；
+- main 自上次运行未前进则跳过；失败转红时敲门铃。
 
 用法：
     shiftboss patrol start      # 起页面与定时两条支线（`shiftboss verify start` 会一并拉起）
@@ -178,14 +178,22 @@ class Patrol:
         except Exception as exc:
             self.state["automerge_error"] = str(exc)[:300]; self.save()
             ring(self.remote, f"automerge failed: {str(exc)[:120]}")
+        # 页面工作区跟着发布走；定时项的登记与撤销跟着 main 走。
+        plan_file = config.plan_file(self.repo)
+        plan = git(self.remote, "show", f"main:{plan_file}", check=False)
+        if plan.returncode:
+            return
         try:
-            checks = self.policy().get("periodic") or []
-        except (OSError, ValueError):
+            checks = ((json.loads(plan.stdout).get("verification") or {}).get("patrol") or {}).get("periodic") or []
+        except ValueError:
             return
         results = self.state.setdefault("periodic", {})
-        due = [item for item in checks
-               if time.time() - (results.get(item["name"]) or {}).get("tried", 0) >= int(item.get("every_minutes", 10)) * 60]
-        if not due:
+
+        def due(item):
+            tried = (results.get(item["name"]) or {}).get("tried", 0)
+            return time.time() - tried >= int(item.get("every_minutes", 10)) * 60
+
+        if not any(due(item) for item in checks):
             return
         if (load := os.getloadavg()[0]) >= HIGH_LOAD:
             self.state["periodic_yield"] = f"{now()} 负载 {load:.0f} ≥ {HIGH_LOAD}，本轮跳过"; self.save()
@@ -199,10 +207,9 @@ class Patrol:
         elif not marker.is_file() or marker.read_text(encoding="utf-8") != str(self.remote):
             raise ValueError("拒绝接管不是巡检创建的定时检查副本")
         sha = self.checkout_tip(workspace)
-        # 定时项跑 main 最新，配置也取同一提交：巡检副本检出的是发布提交，可能缺新登记的上限。
-        current = {entry["name"]: entry for entry in self.policy(workspace).get("periodic") or []}
-        due = [current.get(item["name"], item) for item in due]
-        for item in due:
+        # main 可能在检出前前进；以实际检出的任务登记和间隔为准。
+        current = self.policy(workspace).get("periodic") or []
+        for item in filter(due, current):
             name, previous = item["name"], results.get(item["name"]) or {}
             if previous.get("commit") == sha:
                 results[name] = {**previous, "tried": time.time()}; self.save()
