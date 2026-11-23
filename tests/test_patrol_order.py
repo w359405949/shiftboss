@@ -4,13 +4,46 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from shiftboss.patrol import Patrol, periodic_lines, route_order
+from shiftboss.patrol import Patrol, periodic_lines, periodic_loop, route_order
 
 
 class PatrolOrder(unittest.TestCase):
+    def test_automerge_rechecks_during_a_long_periodic_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            stop = directory / 'periodic-stop'
+            check_started = Event()
+            first_poll = Event()
+            later_poll = Event()
+
+            def run_automerge():
+                if first_poll.is_set() and check_started.is_set():
+                    later_poll.set()
+                first_poll.set()
+
+            def run_periodic():
+                try:
+                    self.assertTrue(first_poll.wait(3))
+                    check_started.set()
+                    self.assertTrue(later_poll.wait(3))
+                    self.assertTrue((directory / 'periodic.lock').is_file())
+                finally:
+                    stop.touch()
+
+            worker = SimpleNamespace(repo=directory, directory=directory, workspace=directory / 'patrol',
+                                     run_periodic=run_periodic)
+            merge_worker = SimpleNamespace(repo=directory, run_automerge=run_automerge)
+            with patch('shiftboss.patrol.Patrol', return_value=merge_worker) as create_worker, \
+                 patch('shiftboss.patrol.config.automation', return_value=True), \
+                 patch('shiftboss.patrol.YIELD_POLL', 0.01):
+                periodic_loop(worker)
+            create_worker.assert_called_once_with(worker.repo, worker.workspace, 'automerge-schedule.json')
+            self.assertFalse((directory / 'periodic.lock').exists())
+
     def test_periodic_skip_does_not_green_or_clear_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -33,8 +66,7 @@ class PatrolOrder(unittest.TestCase):
                     'verification': {'patrol': {'periodic': [item]}},
                 }))
 
-            with patch('shiftboss.patrol.config.automation', return_value=False), \
-                 patch('shiftboss.patrol.git', side_effect=read_main_plan), \
+            with patch('shiftboss.patrol.git', side_effect=read_main_plan), \
                  patch('shiftboss.patrol.os.getloadavg', return_value=(0, 0, 0)), \
                  patch('shiftboss.patrol.process_output.writer', side_effect=lambda *_: StringIO()), \
                  patch('shiftboss.patrol.run_until_idle', side_effect=[77, 1, 77, 1, 0, 77]), \

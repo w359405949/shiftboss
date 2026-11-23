@@ -47,6 +47,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from threading import Event, Thread
 
 from shiftboss import config, process_output
 from shiftboss.doorbell import ring
@@ -171,13 +172,6 @@ class Patrol:
 
     def run_periodic(self) -> None:
         """到点的定时检查在独立副本里跑 main 最新提交：巡检一遍要几小时，构建错误不能等到下一遍才发现。"""
-        # 自动合入出错只记下并敲铃，不让巡检整体停下。
-        try:
-            if config.automation("automerge", self.repo):
-                self.run_automerge()
-        except Exception as exc:
-            self.state["automerge_error"] = str(exc)[:300]; self.save()
-            ring(self.remote, f"automerge failed: {str(exc)[:120]}")
         # 页面工作区跟着发布走；定时项的登记与撤销跟着 main 走。
         plan_file = config.plan_file(self.repo)
         plan = git(self.remote, "show", f"main:{plan_file}", check=False)
@@ -392,8 +386,21 @@ class Patrol:
             lock.unlink(missing_ok=True)
 
 
-def periodic_loop(patrol: "Patrol") -> None:
-    """定时支线：定时重活与自动合入，独立于页面支线，构建再久也不挡逐页检查。"""
+def automerge_loop(patrol: Patrol, stop: Path, stopped: Event) -> None:
+    """在定时检查执行期间继续处理自动合入。"""
+    while not stopped.is_set() and not stop.exists():
+        try:
+            if config.automation("automerge", patrol.repo):
+                patrol.run_automerge()
+        except Exception as exc:
+            patrol.state["automerge_error"] = str(exc)[:300]
+            patrol.save()
+            ring(patrol.remote, f"automerge failed: {str(exc)[:120]}")
+        stopped.wait(YIELD_POLL)
+
+
+def periodic_loop(patrol: Patrol) -> None:
+    """定时重检查与自动合入各自轮询和写状态，共用定时支线的进程锁与停止信号。"""
     lock = patrol.directory / "periodic.lock"
     try:
         handle = lock.open("x", encoding="utf-8")
@@ -404,9 +411,18 @@ def periodic_loop(patrol: "Patrol") -> None:
     stop = patrol.directory / "periodic-stop"
     stop.unlink(missing_ok=True)
     try:
-        while not stop.exists():
-            patrol.run_periodic()
-            time.sleep(YIELD_POLL)
+        merge_worker = Patrol(patrol.repo, patrol.workspace, "automerge-schedule.json")
+        stopped = Event()
+        merge_thread = Thread(target=automerge_loop, args=(merge_worker, stop, stopped), name="automerge")
+        merge_thread.start()
+        try:
+            while not stop.exists():
+                patrol.run_periodic()
+                if not stop.exists():
+                    time.sleep(YIELD_POLL)
+        finally:
+            stopped.set()
+            merge_thread.join()
     finally:
         lock.unlink(missing_ok=True)
 
