@@ -20,6 +20,9 @@
 
     "periodic": [{"name": "演示项目构建", "run": [...], "every_minutes": 10, "timeout_minutes": 30}]
 
+    定时项可声明 skip_exit_code。该非零退出码表示本次未执行，简报保留上一次红，
+    等真正通过后才消红。未声明的定时项仍以退出码 0 为通过。
+
 - 不设总时长，连续 `IDLE_KILL` 秒没有输出才判卡死（用户定 D54：以输出是否持续区分慢与卡死）；
 - 定时支线到点就在独立副本里检出 main 最新提交运行；
 - main 自上次运行未前进则跳过；退出码非 0 即红，转红时敲门铃。
@@ -211,12 +214,15 @@ class Patrol:
                 handle.write(f"{now()} {name} @ {sha}\n$ {subprocess.list2cmdline(item['run'])}\n")
                 handle.flush()
                 code = run_until_idle(interpreter(item["run"]), workspace, handle, env)
-            red = code != 0
-            first = previous.get("first") if red and previous.get("code") else (now() if red else None)
+            skipped = code != 0 and code == item.get("skip_exit_code")
+            red = code != 0 and not skipped
+            previous_first = previous.get("first")
+            first = (previous_first or now()) if red else previous_first if skipped else None
             results[name] = {"commit": sha, "at": now(), "tried": time.time(), "code": code,
-                             "seconds": round(time.time() - started), "log": str(log), "first": first}
+                             "seconds": round(time.time() - started), "log": str(log), "first": first,
+                             "skipped": skipped}
             self.save()
-            if red and not previous.get("code"):
+            if red and not previous_first:
                 ring(self.remote, f"patrol periodic red {name} @ {sha[:12]}; run shiftboss patrol status")
 
     def routes(self, command: list[str], base: str | None = None, head: str | None = None) -> list[str]:
@@ -615,7 +621,10 @@ def periodic_lines(remote: Path) -> list[str]:
     for name, item in (periodic.get("periodic") or {}).items():
         if "code" not in item:
             continue
-        word = f"红（首见 {item['first'][5:16].replace('T', ' ')}）" if item["code"] else "绿"
+        if item.get("skipped"):
+            word = "未执行（前次红）" if item.get("first") else "未执行"
+        else:
+            word = f"红（首见 {item['first'][5:16].replace('T', ' ')}）" if item["code"] else "绿"
         lines.append(f"- {name}｜{word}｜main@{item['commit'][:12]}｜{item['at'][11:16]}｜{item.get('seconds', '?')} 秒"
                      + (f"｜{item['log']}" if item["code"] else ""))
     return lines

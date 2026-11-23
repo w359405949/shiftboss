@@ -1,14 +1,55 @@
 """巡检优先级和发布反复前进时的组内覆盖。"""
+from io import StringIO
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from shiftboss.patrol import Patrol, route_order
+from shiftboss.patrol import Patrol, periodic_lines, route_order
 
 
 class PatrolOrder(unittest.TestCase):
+    def test_periodic_skip_does_not_green_or_clear_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            worker = Patrol.__new__(Patrol)
+            worker.repo = worker.remote = worker.directory = directory
+            worker.workspace = directory / 'patrol'
+            worker.state = {}
+            worker.save = lambda: None
+            marker = worker.periodic_workspace / '.git/shiftboss-patrol-owned'
+            marker.parent.mkdir(parents=True)
+            marker.write_text(str(directory), encoding='utf-8')
+            item = {'name': 'memory', 'run': ['check'], 'every_minutes': 0, 'skip_exit_code': 77}
+            worker.policy = lambda *_: {'periodic': [item]}
+            commits = iter(['one', 'two', 'three', 'four', 'five', 'six'])
+            worker.checkout_tip = lambda *_: next(commits)
+
+            with patch('shiftboss.patrol.config.automation', return_value=False), \
+                 patch('shiftboss.patrol.os.getloadavg', return_value=(0, 0, 0)), \
+                 patch('shiftboss.patrol.process_output.writer', side_effect=lambda *_: StringIO()), \
+                 patch('shiftboss.patrol.run_until_idle', side_effect=[77, 1, 77, 1, 0, 77]), \
+                 patch('shiftboss.patrol.ring') as bell, \
+                 patch('shiftboss.patrol.read_state', return_value=worker.state), \
+                 patch('shiftboss.patrol.lane_pid', return_value=None):
+                worker.run_periodic()
+                self.assertIn('｜未执行｜', periodic_lines(directory)[1])
+                bell.assert_not_called()
+                worker.run_periodic()
+                first = worker.state['periodic']['memory']['first']
+                worker.run_periodic()
+                self.assertIn('｜未执行（前次红）｜', periodic_lines(directory)[1])
+                self.assertEqual(worker.state['periodic']['memory']['first'], first)
+                worker.run_periodic()
+                self.assertEqual(bell.call_count, 1)
+                worker.run_periodic()
+                self.assertIn('｜绿｜', periodic_lines(directory)[1])
+                item.pop('skip_exit_code')
+                worker.run_periodic()
+                self.assertIn('｜红（首见', periodic_lines(directory)[1])
+                self.assertEqual(bell.call_count, 2)
+
     def test_priority_groups_keep_oldest_first(self):
         routes = ['normal', 'red-new', 'impact-new', 'red-old', 'impact-old', 'never']
         checked = {'normal': '0', 'red-new': '4', 'impact-new': '3',
