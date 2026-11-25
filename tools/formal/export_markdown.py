@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the verbatim document blocks from Rules.lean into the packaged Markdown view."""
+"""Copy the verbatim workflow rule blocks from Rules.lean into the packaged README view."""
 
 import argparse
 import re

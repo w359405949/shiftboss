@@ -3,13 +3,15 @@ import Lean
 set_option warningAsError true
 
 /-!
-# ShiftBoss 工作流规则
+# ShiftBoss 工作流核心规则（Lean 单源）
 
-下文的 @original 注释保留原工作流的自然语言条款。Markdown 阅读视图由此文件导出。
-数学定义与对应原文相邻，组合转换和独立验证性质列在原文之后。
-
-本模型以自然语言规范为对象，而非 Python 实现的验证。环境事件与投影假设
-均在下文明确列出。PARTIAL 表示仅表达该条的一部分；未集成的定义不算已验证。
+本文件是工作流核心规则（职责定位、双方行为准则、权限边界与状态流转）的唯一规则源：
+- 下文的 `@original` 块定义 `§1`–`§5` 的规范正文，经 `tools/formal/export_markdown.py` 导出到
+  `src/shiftboss/docs/README.md`；
+- 工具入口、目录布局、日常 CLI 参数、通用开发约束（`§6`）与文档写法（`§7`）移出本文件，
+  独立维护在 `src/shiftboss/docs/OPERATIONS.md`；
+- 紧随核心条款的 `@clause` 与原生 Lean 声明构成形式化投影模型，用于协助验证规则逻辑、
+  安全不变量与活性假设，不负责验证 Python 工具实现。PARTIAL 表示仅表达该条的一部分。
 -/
 
 namespace ShiftBoss
@@ -138,10 +140,10 @@ def updateTask (s : State) (t : TaskId) (v : Task) : State :=
     (h : k ≠ t) : (updateTask s t v).task k = s.task k := by
   simp [updateTask, h]
 
-/-! # 原规则及形式化定义
+/-! # 核心规则原文及形式化定义
 
-标记 `@original` 划定导出的原文，`@clause` 标记条款的建模范围。
-两者都是文档注释，数学语义由下方原生 Lean 声明表达。
+`@original` 划定导出到 `src/shiftboss/docs/README.md` 的工作流规范正文；
+`@clause` 标记已接入本版数学语义的条款范围，由下方原生 Lean 声明表达。
 -/
 
 /-! @original intro
@@ -149,43 +151,12 @@ def updateTask (s : State) (t : TaskId) (v : Task) : State :=
 # 代理协作工作流
 
 Git Feature Branch Workflow：派活方负责初步检验、合并与派发，后台设施按第 3.0 节启停。**红不阻断合并。**
-本文档只写规则；项目专有内容见项目文档，工具细节见工具自身。
+本文档只写工作流规则（职责定位、行为准则与状态流转）；工具入口、目录布局、日常命令参数、通用开发约束与文档写法见 [OPERATIONS.md](OPERATIONS.md)，项目专有内容见项目文档。
 身份由用户或派发指定：派活方是用户指定承担派活的会话；执行方是 `shiftboss dispatch` 派出、在任务书「你的工作副本」里工作的会话。未被指定身份的读者两方都不是，不按第 3、4 节行事。
 
 **派活方先守两条：** 需要用户决定或补充的事，登记到简报后继续推进主线，不调用交互式问答工具等回复；验收只做基本、快速的检查，耗时细查写成脚本交后台运行，或单开核对线，不占住合并与派发。下文的核对、复现、反证与确认均按这两条执行。
 
 -/
-
-/-! @status intro: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 0
-
-## 0. 工具
-
-本目录由 `shiftboss` 包安装进项目顶层 `shiftboss/`，不在此处修改（同目录的 `plans/` 是任务书，不属于装入的文件）；改动在包内 `docs/` 做，`shiftboss bootstrap` 同步，`--check` 报出不一致。
-项目专有的约定（架构依据、术语、测试目录、证据目录、完成标准的不放松清单）见项目 `README.md` 指向的项目文档；文档写法见第 7 节。
-只同步本目录文档用 `shiftboss bootstrap --docs-only`；核对用 `--docs-only --check`。此模式不准备副本、不改配额、远端或钩子，不能与 `--copies`、`--executor` 同用。
-家目录：项目旁的 `<项目名>.shiftboss/`（`shiftboss.toml` 的 `copies_dir` 可改），放 bare 仓库 `hub.git`、全部执行方副本（`<执行方><序号>`）与验证工作区 `verify/`。
-控制目录：家目录下的 `control/`（`shiftboss.toml` 的 `control_dir` 可改），放仅派活方读写的私有文档（执行方评估 `EXECUTORS.md`、错题本 `mistakes.md`）、台账、配额、门铃与验证报告；工作副本内不存放、不链接。**例外**：Codex 执行方共用其中 `codex-home/` 的配置、会话与记忆，与派活方的 `CODEX_HOME` 分开；执行方可只读其中 `verification/` 的日志与筛查，用于修认领给本线的红；`triage` 任务书的执行方另可只读 `patrol/` 的状态与日志。
-
-| 入口 | 用途 |
-| --- | --- |
-| [`TEMPLATE.md`](TEMPLATE.md)、[`templates/`](templates/) | 任务书格式与各子类型骨架 |
-| [`DONE.md`](DONE.md) | 完成标准：段内能做什么、怎么算做成 |
-| `shiftboss taskbook` | 建、查、迁移任务书；任务书结构只由它解析 |
-| `shiftboss dispatch` | 派活、写入交代、关会话、设配额 |
-| `shiftboss inbox` | 各线状态与验证状态的唯一来源 |
-| `shiftboss inspect` | 有界查看 JSON；按真实 command/case 定位验证阶段，不按旧 gate 序号猜测 |
-| `shiftboss merge` | 合并；`--done` 关会话并归档 |
-| `shiftboss verify` | 常驻验证：生成、全量测试、打包、归因、报红 |
-| `shiftboss recover` | 拉起进程退出或结构化错误中断的线；`--check` 只报告，派活方会话恢复时由钩子跑 |
-| `shiftboss bell` | 推送通知 |
-| `shiftboss bootstrap` | 准备 bare、工作副本、钩子与本目录文档 |
-| `shiftboss regen` | 按阶段生成：只跑输入改动的阶段及其下游，`--full` 为完整生成；产物名单由生产端经 `shiftboss.outputs` 声明 |
-
--/
-
-/-! @status 0: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 1
 
@@ -202,8 +173,6 @@ Git Feature Branch Workflow：派活方负责初步检验、合并与派发，�
 | 关闭 issue | 归档至 `shiftboss/plans/archive/` |
 
 -/
-
-/-! @status 1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 1.1
 
@@ -243,29 +212,21 @@ def CanWriteTaskbook (s : State) (a : SessionId) (t : TaskId) : TaskbookWrite �
 1. 子类型只决定合同骨架；子类型专有的派发与交付条件以任务书为准，生命周期见 2.4。
 -/
 
-/-! @status 1.1.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 1.1.2
 
 2. 同一份任务书多轮时，在同一分支追加提交。
 -/
-
-/-! @status 1.1.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 1.1.3
 
 3. 存量单文件任务书仍可使用，下次派活时迁移。
 -/
 
-/-! @status 1.1.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 1.1.4
 
-4. `taskbook set` 的列表格（写入范围、派发前置、合入前置、快速检查）接受 JSON 字符串数组，或逗号、顿号、空白分隔的文本；路径含空格时用 JSON。坏 JSON、非字符串或空项在写入前拒绝。
+4. `taskbook set` 的列表格（写入范围、派发前置、合入前置、快速检查）须合法，坏 JSON、非字符串或空项在写入前拒绝；输入格式见 [OPERATIONS.md](OPERATIONS.md)。
 
 -/
-
-/-! @status 1.1.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2
 
@@ -273,22 +234,16 @@ def CanWriteTaskbook (s : State) (a : SessionId) (t : TaskId) : TaskbookWrite �
 
 -/
 
-/-! @status 2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.0
 
 ### 2.0 节奏
 
 -/
 
-/-! @status 2.0: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.0.1
 
 1. 敏捷：执行方只写代码并推送，派活方只核对与合并，验证一律在后台跑。
 -/
-
-/-! @status 2.0.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.0.2
 
@@ -307,8 +262,6 @@ def rule_2_0_2 (permission : State → Prop) : Prop :=
 3. 常驻验证每轮快进到它当时能见到的最新提交，按批次验证，不逐提交爬。
 -/
 
-/-! @status 2.0.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.0.4
 
 4. 合并冲突撤回并打回原线，由执行方合入 main 后重交；验证报红另开修复线，不打回原线、不阻断合并。
@@ -323,15 +276,11 @@ PARTIAL / INTEGRATED — 仅报红非阻断部分复用 2.0.2；冲突撤回、�
 5. 验证与派生物生成滞后是正常状态，由常驻验证批量补齐；合并路径上不放任何耗时步骤（见 3.3 第 2 条）。
 -/
 
-/-! @status 2.0.5: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.0.6
 
 6. 工具能完成的检查交给工具，不以人工逐项阅读、引用搜索或清单遍历重复代劳。已授权的旧依赖、生成目录清理和布局迁移直接执行，再由现成编译、构建或正式加载检查发现实际缺项；不把预先逐文件查引用作为清理前置。只沿工具真实报错定位、修正必要范围，复用已有结果，不为消除假设风险另加检查矩阵。
 
 -/
-
-/-! @status 2.0.6: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.1
 
@@ -339,42 +288,30 @@ PARTIAL / INTEGRATED — 仅报红非阻断部分复用 2.0.2；冲突撤回、�
 
 -/
 
-/-! @status 2.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.1.1
 
 1. 职责是提需求、定优先级、验收，不是技术负责人。
 -/
-
-/-! @status 2.1.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.1.2
 
 2. 任务书只写「要成立什么」「怎么算做到」，并列出现成件；未列出而被重复实现的，责任在甲方。
 -/
 
-/-! @status 2.1.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.1.3
 
 3. 不写「怎么做」。**例外**：架构约束由甲方写死。
 -/
-
-/-! @status 2.1.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.1.4
 
 4. 细节有分歧而无冲突时，以乙方为准；对错以检查结果为准。
 -/
 
-/-! @status 2.1.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.1.5
 
 5. 验收只做基本、快速的检查：核对提交与范围、关键改动和已有检查证据，不把交回自述当作检查结果；不亲自重跑整套判据。耗时复现、逐项遍历、反证矩阵与细查写成脚本交后台运行，或单开核对线，不拖住合并与派发。
 -/
-
-/-! @status 2.1.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.1.6
 
@@ -415,8 +352,6 @@ def ItemReady (s : State) (t : TaskId) (i : ItemId) : Prop :=
 
 -/
 
-/-! @status 2.1.8: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.1.9
 
 9. 每份任务书派发前须明确表头「快速检查」：只列本任务需要的已登记前台检查名，无额外项目脚本填 `[]`；缺清单、未知项或把后台项列入前台均拒派。
@@ -434,8 +369,6 @@ def ValidQuickList (s : State) (t : TaskId) : Prop :=
 ### 2.2 乙方（执行方）
 
 -/
-
-/-! @status 2.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.2.1
 
@@ -463,21 +396,15 @@ def CanStop (s : State) (t : TaskId) : Prop := ∀ i, ¬ ItemReady s t i
 3. 任务书前提与事实冲突时，以事实为准并写明冲突。
 -/
 
-/-! @status 2.2.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.2.4
 
 4. 不得编造：查不到的标未确认；不得放宽或删改断言；不得伪造判据回显。
 -/
 
-/-! @status 2.2.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.2.5
 
 5. 停下时同样提交并推送。
 -/
-
-/-! @status 2.2.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.2.6
 
@@ -494,21 +421,15 @@ PARTIAL / INTEGRATED — 执行方通过条目和交回记录待议；模型只�
 7. 关联文档与项目的架构依据（见项目 `README.md`）冲突时以架构依据为准，不改该文档，在交回「文档冲突」一段写明文档路径与冲突处。
 -/
 
-/-! @status 2.2.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.2.8
 
 8. 新增、修改功能与解决合并冲突都不得让已有功能回退。
 -/
 
-/-! @status 2.2.8: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.2.9
 
 9. 不暂停、不终止本线以外的进程（常驻验证、其他执行方）；测量条件做不到时如实记录。
 -/
-
-/-! @status 2.2.9: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.2.10
 
@@ -516,36 +437,26 @@ PARTIAL / INTEGRATED — 执行方通过条目和交回记录待议；模型只�
 
 -/
 
-/-! @status 2.2.10: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.3
 
 ### 2.3 冲突
 
 -/
 
-/-! @status 2.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.3.1
 
 1. 交回分支能无冲突合入 main 是执行方的责任（4.1 第 8 步）；hub 拒收与 main 冲突的推送，执行状态为「停下」的除外。
 -/
-
-/-! @status 2.3.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.3.2
 
 2. 派活方合并时遇到派生物以外的冲突，`shiftboss merge` 自动撤回；派活方不解决冲突，在 `rounds.md` 追加一轮交代打回原线重新合并，不记退回、不算返工。
 -/
 
-/-! @status 2.3.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.3.3
 
 3. 执行方解决冲突时权威内容逐块解决，不得让任一方已有功能回退；派生物整包取 main 一边，由常驻验证重新生成。
 -/
-
-/-! @status 2.3.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.3.4
 
@@ -553,15 +464,11 @@ PARTIAL / INTEGRATED — 执行方通过条目和交回记录待议；模型只�
 
 -/
 
-/-! @status 2.3.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.4
 
 ### 2.4 生命周期
 
 -/
-
-/-! @status 2.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.4.1
 
@@ -579,8 +486,6 @@ def rule_2_4_1 (x : Task) : Prop := x.resolution = .complete
 2. 执行方每做完一段即提交推送，接着做下一段；全部条目完成或剩余条目均被具体阻塞时停下。推送一次不算结束。
 -/
 
-/-! @status 2.4.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.4.3
 
 3. 每个推送的提交各自核对、各自合并；合并不关会话、不归档。
@@ -597,14 +502,10 @@ def rule_2_4_3 (before after : Task) : Prop :=
 4. 执行方每次推送都在 `delivery.md` 顶部写执行状态：`进展`（接着做）、`完成`（合同条目全部完成）或 `停下`（被具体阻塞、待裁定或建议拆分）；派活方据此决定表头的调度状态与续派、收摊或裁定，不看会话猜。
 -/
 
-/-! @status 2.4.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 2.4.5
 
 5. 做偏（产出不再指向合同判据）或分裂（做的过程中发现某一条目实为合同未预见的几件独立的事）时，执行方停下，交回写拆分建议：每份新任务书的目标与判据。合同本就列出的多个条目彼此独立，不算分裂。
 -/
-
-/-! @status 2.4.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 2.4.6
 
@@ -653,15 +554,11 @@ def rule_2_4_8 (x : Task) : Prop := x.rounds < 20
 
 -/
 
-/-! @status 2.4.9: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3
 
 ## 3. 派活方
 
 -/
-
-/-! @status 3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.0
 
@@ -669,14 +566,10 @@ def rule_2_4_8 (x : Task) : Prop := x.rounds < 20
 
 -/
 
-/-! @status 3.0: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.0.0
 
 0. shiftboss（包与本目录）由派活方维护，每次改动向用户汇报；协议落实到工具与对应权威文档。旧协议尚缺工具入口时，明确缺口并建立最小实现任务；必要的一次性人工处置须写明边界与后继，不得作为逐轮重复兜底。
 -/
-
-/-! @status 3.0.0: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.0.1
 
@@ -694,11 +587,9 @@ def transferAuthority (s : State) (a : SessionId) : State :=
 
 /-! @original 3.0.2
 
-2. 门铃保持在听：Codex TUI 以 `shiftboss bell --detach --ignore-green --heartbeat-minutes 50` 后台持续监听，响铃时经甲方自身的 `CODEX_HOME` 定向投递到甲方会话，收到后查收件箱，不轮询执行方进度；宿主支持流式监听（如 Claude Code 的 Monitor）时，以 `shiftboss bell --ignore-green --heartbeat-minutes 50` 持续接收、每行一条事件，监听到期即重挂；其余宿主以 `shiftboss bell --ignore-green --heartbeat-minutes 50` 单独作一条持续后台命令（时限 6 小时）。心跳固定每 50 分钟一次，不因分支推送、自动合入或其他通知顺延；每次响铃后监听器继续运行，不需要重挂；进程意外退出才恢复监听；只需事件通知时心跳设为 0。
+2. 门铃保持在听，收到通知后查收件箱，不轮询执行方进度；每次响铃后监听器继续运行，不需要重挂，进程意外退出才恢复监听。各宿主的监听启动命令与心跳参数见 [OPERATIONS.md](OPERATIONS.md)。
    **退出判据**：本轮可处理事项全部办妥，其余事项仅等待执行方交回、发布或用户答复时，立即结束当前回复，让门铃推送唤醒下一轮。后台任务由任务书与收件箱继续追踪，结束当前回复不把任务标为完成。不得为等待新交回调用 sleep、反复读取门铃日志、轮询收件箱或发送重复进度；持续推进任务的要求不要求派活方占住当前轮次。等待执行方交回的验收由已有任务书与收件箱追踪，不另登记「立即可做」的重复待办。
 -/
-
-/-! @status 3.0.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.0.3
 
@@ -719,16 +610,12 @@ def CanRecover (s : State) (a : SessionId) (t : TaskId) : Prop :=
 4. 门铃挂不上时告知用户，照常用 `inbox status` 核对。
 -/
 
-/-! @status 3.0.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.0.5
 
-5. 每次回复结束时 Stop 钩子显示 `shiftboss brief`（在办任务、派活方待办、错题、常驻验证三条支线、棘轮余量、性能、门铃、机器），供用户对照后台实际；派活方不必转述。派活方的在途事项一律经 `shiftboss todo` 登记（可带触发条件，满足时门铃响），简报即完整现场，不另写交接文件；要用户批准或决定的事经 `shiftboss ask` 进简报「待你定」。简报首行「该你处理」列出派活方现在就能动手的事项，收尾前逐项处理或说明暂不处理的理由；不空时 Stop 钩子拦下收尾一次。暂不处理的无主工具闸红，登记带条件的待办并在正文写明票据号，即不再计入。
+5. 每次回复结束时 Stop 钩子显示 `shiftboss brief`，供用户对照后台实际；派活方不必转述。派活方的在途事项一律经 `shiftboss todo` 登记（可带触发条件，满足时门铃响），简报即完整现场，不另写交接文件；要用户批准或决定的事经 `shiftboss ask` 进简报「待你定」。简报首行「该你处理」列出派活方现在就能动手的事项，收尾前逐项处理或说明暂不处理的理由；不空时 Stop 钩子拦下收尾一次。暂不处理的无主工具闸红，登记带条件的待办并在正文写明票据号，即不再计入。
    **及时回收待办**：`after` 只是避免反复查询的提醒时间，不是禁止提前处理的闸。处理相关门铃或快读同批原件时，若实际来源和结果已满足条件，当轮核对并关闭；被后续任务接续的旧条目合并说明后关闭。每项未完成待办写清实际缺口或触发事件，不把已完成的修复与尚缺的发布／复扫混作一批工作未做，不为等满固定分钟数保留已可办结的条目。
-   同一批剩余事项可用一条待办关联多线：`shiftboss todo add "准确剩余与新输入触发条件" --when after:8h --line 任务甲,任务乙`。每条线仍保留自己的具体交回和未完成目标；合并提醒不等于关闭目标，也不靠正文提到任务名猜关联。待办的触发和等待条件只约束该项跟进。任务的派发和合入前置由任务书登记。
+   同一批剩余事项可用一条待办关联多线（命令见 [OPERATIONS.md](OPERATIONS.md)）。每条线仍保留自己的具体交回和未完成目标；合并提醒不等于关闭目标，也不靠正文提到任务名猜关联。待办的触发和等待条件只约束该项跟进。任务的派发和合入前置由任务书登记。
 -/
-
-/-! @status 3.0.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.0.6
 
@@ -771,15 +658,11 @@ noncomputable def observeFailure (q : FailureQueue) (includes : Revision → Rev
 7. 项目根缺 `shiftboss.toml` 时由派活方生成：配置项见 `shiftboss.config`，取值从项目 README 提取，提取不到的问用户。
 -/
 
-/-! @status 3.0.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.0.8
 
 8. 自动触发与后台运行的行为一律登记在 `shiftboss.config.AUTOMATION`，触发前读项目 `shiftboss.toml` 的 `[automation]` 开关，关即不做；开关状态在状态摘要里逐项标在名称后（如【常驻验证：开】），派活方据此判断哪些事会自动发生，不凭记忆。
 
 -/
-
-/-! @status 3.0.8: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.1
 
@@ -787,21 +670,15 @@ noncomputable def observeFailure (q : FailureQueue) (includes : Revision → Rev
 
 -/
 
-/-! @status 3.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.1.1
 
 1. 开工与换会话接手先跑 `shiftboss inbox status` 与 `shiftboss recover --check`。
 -/
 
-/-! @status 3.1.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.1.2
 
 2. 写任务书，提交并推送。**例外**：shiftboss 自身由派活方直接修改。
 -/
-
-/-! @status 3.1.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.1.3
 
@@ -817,35 +694,25 @@ PARTIAL / INTEGRATED — 正常派发须由当前派活方发起且有可用副�
 4. 各线状态只以收件箱为准，不看进程与会话记录。
 -/
 
-/-! @status 3.1.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.1.5
 
 5. 做成与否按 [DONE.md](DONE.md) 第 3 节任务书那一列判；派活方只做基本、快速的检查，通常几分钟内结束。先看已有脚本结果、关键日志与提交是否对应；只在能立即完成时补一个定向检查，不因判据多而逐项重跑。需要长时间启动页面、等待生成、完整复现或全面细查的，转脚本、常驻验证或独立核对线并继续主线；已有明确失败或缺失必要证据的如实退回，不以转后台冒充通过。
 -/
-
-/-! @status 3.1.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.1.6
 
 6. 交代经 `dispatch` 写入轮次记录，只写本轮独有信息与实测数字，不带入核对中读到的实现细节；含反引号、反斜杠、`<>`、`$` 的经 `-F` 传入。
 -/
 
-/-! @status 3.1.6: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.1.7
 
 7. 交代列出本轮能做的全部事项；要派活方裁定的写明，并让执行方跳过该项继续。
 -/
 
-/-! @status 3.1.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.1.8
 
 8. 任务书引用的数字当场重算，复算命令一并写入，并注明对不上以执行方查到的为准。
 -/
-
-/-! @status 3.1.8: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.1.9
 
@@ -861,8 +728,6 @@ PARTIAL / INTEGRATED — 意外中断与续派用不同动作表示。未提交�
 
 10. 合并后即推送；关会话与归档按 2.4。本地有合并提交时同步远端用 `git pull --no-rebase`。
 -/
-
-/-! @status 3.1.10: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.1.11
 
@@ -885,43 +750,31 @@ def CanCreateTask (s : State) (a : SessionId) (t : TaskId) (parent : Option Task
 
 -/
 
-/-! @status 3.1.12: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2
 
 ### 3.2 派活方另须决定
 
 -/
 
-/-! @status 3.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2.1
 
 1. 执行方按控制目录 `EXECUTORS.md` 第 1 节选；配额是可用副本上限，不是必须开满的目标，不因有空位而加任务、拆细或增加副本。
 -/
-
-/-! @status 3.2.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.2.2
 
 2. 核对参考 `EXECUTORS.md` 第 2 节的已知风险，仍遵守 2.1 第 5 条的快速检查边界；其中耗时的复现转后台或独立核对线，不扩成派活方逐条重跑。该表何时更新由用户决定。
 -/
 
-/-! @status 3.2.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2.3
 
 3. 执行方的模型由用户指定，派活方只记录；推理强度由派活方按该线表现在任务书表头「推理强度」调整（low、medium、high、xhigh；不用 max、ultra，它们触发执行方自身的 plan 模式），不写即沿用执行方配置。
 -/
 
-/-! @status 3.2.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2.4
 
 4. 改已发布数据的形状时，范围包括消费端；旧断言只许收窄。
 -/
-
-/-! @status 3.2.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.2.5
 
@@ -954,16 +807,12 @@ def rule_3_2_6_merge (s : State) (t : TaskId) : Prop :=
    派活只明确「改检查：是/否」，不列逐文件可写清单、不扫描合同路径作授权前置；必要实现与调用方可直接修改，合同目标不等于排他写区。交回证据仍放out/、不进提交。
 -/
 
-/-! @status 3.2.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2.8
 
 8. 合同的禁令只写用户或架构定过的事，不自造一刀切的禁令。
    明确改页面布局时可用「改布局」记录意图；布局基线属于检查代码，其写权统一由「改检查：是」授权，不另设路径或布局授权闸。
 
 -/
-
-/-! @status 3.2.8: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.2.9
 
@@ -980,14 +829,10 @@ def rule_3_2_6_merge (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.2.9: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.2.10
 
 10. 并发按实际源码集成和阻塞解除的效果调整；目标清晰、持续产出的串行线保持连续，不因速度观感或空位打断、拆分。并行带来大量等待、冲突或辅助工作时收拢后续派发，不打断健康执行；开发线只跑规定快速检查，重度验证归常驻验证或核对线。
 -/
-
-/-! @status 3.2.10: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.2.11
 
@@ -995,22 +840,16 @@ def rule_3_2_6_merge (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.2.11: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3
 
 ### 3.3 合并
 
 -/
 
-/-! @status 3.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.1
 
 1. 合并冲突按 2.3 撤回并打回原线。
 -/
-
-/-! @status 3.3.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.2
 
@@ -1034,10 +873,8 @@ def CanMergeCheckChange (s : State) (t : TaskId) : Prop :=
 
 /-! @original 3.3.3
 
-3. 交回报了文档冲突时，合并后按第 7 节重写所列文档，冲突处改从架构依据；不阻塞派活。
+3. 交回报了文档冲突时，合并后按 [OPERATIONS.md](OPERATIONS.md) 第 7 节重写所列文档，冲突处改从架构依据；不阻塞派活。
 -/
-
-/-! @status 3.3.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.4
 
@@ -1055,24 +892,18 @@ def AutoConfigured (s : State) (t : TaskId) : Prop :=
 /-! @original 3.3.4
 
 4. 验收发现差错时（含派活方自己的），在控制目录 `mistakes.md` 追加一条，格式见该文件开头。条目写进规则文档或代码检查后即从错题本删去，删前的全文留存在控制目录 `mistakes-archive/`。
-   清理时按机制归并，逐条记录所落实的文档或脚本及核对结果；已有规则覆盖的不再重复造检查。尚未落实的合并为有负责人、完成条件的具体条目。归档表示差错处理规则已落实，不表示历史业务、页面或发布后补核全部通过；旧任务的一次性样本和已被现行规则替代的人工重测要求一并归档，不继续累加。 清单用 `shiftboss mistakes <plan.json>` 核对，显式 `--apply` 才执行；工具要求原件摘要相符、序号逐条唯一覆盖、依据文件存在、未完成项有负责人和完成条件，先保存原文与清单，再整理当前本。
+   清理时按机制归并，逐条记录所落实的文档或脚本及核对结果；已有规则覆盖的不再重复造检查。尚未落实的合并为有负责人、完成条件的具体条目。归档表示差错处理规则已落实，不表示历史业务、页面或发布后补核全部通过；旧任务的一次性样本和已被现行规则替代的人工重测要求一并归档，不继续累加。整理清单与 `--apply` 校验流程见 [OPERATIONS.md](OPERATIONS.md)。
 -/
-
-/-! @status 3.3.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.5
 
 5. 核对不过就打回，不替执行方补救：记退回、记差错，交代只写「哪里不成立 ＋ 判据」。先查计数口径有没有被绕开（搬文件、改写形式、改清单），再看数字。
 -/
 
-/-! @status 3.3.5: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.6
 
 6. 新增测试项需用户同意时，按 2.1 第 7 条登记「待你定」，批准后再登记测试（DONE.md 第 2 节第 7 条），其余工作继续；测试与构建线的每项新增，派活方核对必要性：守哪条规则、现有检查为何覆盖不到、同时删去了什么；说不清的打回。反证由执行方脚本或独立核对线完成：临时改回原样应失败，再恢复；派活方快速核对对应回显。
 -/
-
-/-! @status 3.3.6: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.7
 
@@ -1080,77 +911,55 @@ def AutoConfigured (s : State) (t : TaskId) : Prop :=
    依赖前一步核对的合并、派活、认领或归档，确认该命令退出 0 后才另行调用；不以 shell 换行串接代替失败门槛。预期来自独立规范或已审来源，不从当前 actual 反造；动态计数由完整机读原件计算，不硬编码摘要。 Git 祖先判断的 0/1 与对象缺失等其他退出码分开处理；缺对象先获取对应 ref，不能把命令失败当作「不是祖先」。涉及同一工作树或会话台账的派活、关闭、合并与归档由工具共用工作树锁串行，派发锁覆盖读取台账到最终保存；并行仅用于彼此独立的读取及执行方工作，不能并发覆盖整份台账。
 -/
 
-/-! @status 3.3.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.8
 
 8. 进展合并按核对过的提交号合并，不按分支最新位置。
 -/
-
-/-! @status 3.3.8: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.9
 
 9. 界面改动的页面核对由常驻验证的页面闸按本批改动承担；报红按 3.3b 开修复线。
 -/
 
-/-! @status 3.3.9: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.10
 
 10. 核对规则落实情况先确认规则的计量口径；迁移类除数值不变外抽查来源与名字语义相符。
 -/
-
-/-! @status 3.3.10: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.11
 
 11. 每清零一类违规，提议一道守住它的检查；经用户审查同意后才登记到合并快速检查或推送守卫，不自动加。新增的检查须能单独运行，不依赖其他检查的结果或执行顺序。
 -/
 
-/-! @status 3.3.11: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.12
 
 12. 修回归以引入它的提交为单位排查全部改动处。
 -/
-
-/-! @status 3.3.12: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.13
 
 13. 清单类交回按项目的领域目录分表；派活方只做少量快速抽查，不要求逐领域、逐维度亲自复现。全量审查的独立复核与无问题区域抽查交脚本或单独核对线；报出的问题先快速核对来源与证据，证据不足的交核对线定位，确认后开修复线。发现漏项则补开修复线，并把审查盲区写进下一轮合同。空闲审查的触发与接续按 3.7。
 -/
 
-/-! @status 3.3.13: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.14
 
 14. 「破坏性」为 `否` 的线，快速抽查交回「受影响的既有能力」的证据；耗时复现交后台或独立核对线。对不上按第 5 条处理。
 -/
-
-/-! @status 3.3.14: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.15
 
 15. 打回前在项目说明与核心代码里查证判据，不凭「写法像违规」下结论。
 -/
 
-/-! @status 3.3.15: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.16
 
 16. 执行方「做完了没推」时先读其副本里的交回再续派，不只催推送。
 -/
 
-/-! @status 3.3.16: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3.17
 
 17. 修用户报错的线，核对以复现路径经过用户原始调用栈的帧为准。 核对样本先确认目标数据与正式入口对应；找不到目标绑定不等于产品失败，也不自动扩大成逆向或页面矩阵。基本判据已成而追加样本无实际失败时，明确未验边界后收尾，不能靠连续补样本延长主线。
 -/
-
-/-! @status 3.3.17: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3.18
 
@@ -1169,22 +978,16 @@ def rule_3_3_18 (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.3.19: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b
 
 ### 3.3b 常驻验证
 
 -/
 
-/-! @status 3.3b: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b.1
 
 1. 停用期间的报告只作历史结果。
 -/
-
-/-! @status 3.3b.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3b.2
 
@@ -1202,8 +1005,6 @@ PARTIAL / INTEGRATED — 常驻验证红不阻断普通合入。
 3. 生成结果在 main 前进后三方合并到最新 main 再发布；两侧都改过的路径本轮不发，由下一轮重算。
 -/
 
-/-! @status 3.3b.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b.4
 
 4. 派生物是否已发布看报告的 `publication`，不看是否全绿。
@@ -1219,35 +1020,25 @@ PARTIAL / INTEGRATED — 发布与普通验证红为独立状态维度。实际�
    开发线不各自跑例行构建，例行的构建对照由测试与构建线统一做，以免重复；测试与构建线积压的独立事项按事项拆成单独的线并行，判据需要构建的各线自行构建。
 -/
 
-/-! @status 3.3b.5: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b.6
 
 6. 生成红挡住整轮验证时，派活方停下引入它的线的当前一段，令其先修再继续。
 -/
-
-/-! @status 3.3b.6: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3b.7
 
 7. 改了 `verify.py` 须重起常驻验证：`shiftboss verify stop` 后 `shiftboss verify start --publish`。
 -/
 
-/-! @status 3.3b.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b.8
 
 8. 修了验证器自身而主线没有新提交时，用 `shiftboss verify rerun` 让它重验已验过的提交（先停、后起）。
 -/
 
-/-! @status 3.3b.8: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3b.9
 
 9. 开修复线前读失败日志：多项失败逐项归类，各类分开开线；任务书列出全部失败项。
 -/
-
-/-! @status 3.3b.9: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.3b.10
 
@@ -1255,35 +1046,16 @@ PARTIAL / INTEGRATED — 发布与普通验证红为独立状态维度。实际�
 
 -/
 
-/-! @status 3.3b.10: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3c
 
 ### 3.3c 检查的两类
-
-以下后台开关同时控制原守卫的前台移出与常驻工具闸登记。
-
-| 守卫 | 项目 `[merge]` 开关 | 独立后台入口 |
-| --- | --- | --- |
-| 具名导入 | `named_imports_background` | `python -B -m shiftboss.named_imports_check` |
-| JS/TS 模块语法 | `source_syntax_background` | `python -B -m shiftboss.source_guards syntax` |
-| 对象字面量重复键 | `duplicate_keys_background` | `python -B -m shiftboss.source_guards duplicate-keys` |
-| 默认 | 未登记或 `false` | 保留原前台检查 |
-
-后台各自检查 `js_module_prefixes` 内全部 Git 登记模块，保留原语法、运行／类型导出、对象重复键、唯一源、缺源、符号链接与原错误判定；进度只在实际检查完成后报告，不截断清单。JSON/Python 语法仍在前台；新源未执行时仍未验。
 
 | 类 | 特征 | 在哪跑 |
 | --- | --- | --- |
 | 快速检查 | 秒级；规则简单；只读源码，不依赖派生物与浏览器；能单独运行 | 提交钩子和合入时执行；可用 `shiftboss check` 定位；报违规即拒收 |
 | 全量核对 | 耗时；全量；依赖派生物、构建或浏览器；要求精确定位 | 常驻验证或低频的核对线（任务书子类型 `sweep`）；报红进收件箱，按 3.3b |
 
-项目快检的命令只在 `[merge] fast_commands` 登记，任务书表头「快速检查」只引用所需名称；交付前与合并时仅执行清单中且命中本次改动 `when` 的前台项。共同结构守卫不由清单关闭，后台完整检查不受任务选择影响。派发、任务书显示与执行入口解析同一份清单，不另抄命令。
-
-已获用户批准的固定配置批可在 main 任务输入 `user-approved-*.json` 登记 `runtimePrefixApproval`：schema 为 `shiftboss/approved-runtime-prefix/v1`，列出配置路径、完整文件 SHA256 和精确 prefixes，并保留已答复裁定与逐文件摘要。远端只在候选配置字节一致时受理该运行准备前缀，闸的原脚本与参数仍按原身份检查；分支自行声明、未答复或配置变化均不授权。
-
-登记为 `background = true` 的完整检查由常驻验证按批执行。`idle_timeout_seconds = 0` 表示等待真实退出码；省略该字段使用各自执行入口的无输出守卫。
-
-Git 的 `pre-commit` 检查暂存的 JSON、Python 及配置范围内 JS/TS 的语法与转译，并按任务清单和暂存路径执行已登记的秒级前台快检。正常提交由钩子执行项目快检，遇到失败或未装钩子时可用 `shiftboss check`。正常 `shiftboss merge` 检查合入后的结果，合并事务跳过提交钩子的重复调用。
+项目快检的命令只在 `[merge] fast_commands` 登记，任务书表头「快速检查」只引用所需名称；交付前与合并时仅执行清单中且命中本次改动 `when` 的前台项。共同结构守卫不由清单关闭，后台完整检查不受任务选择影响。派发、任务书显示与执行入口解析同一份清单，不另抄命令。后台开关表、运行准备前缀授权与钩子细节见 [OPERATIONS.md](OPERATIONS.md)。
 
 -/
 
@@ -1303,15 +1075,11 @@ def QuickPassed (s : State) (t : TaskId) : Prop :=
 1. 新增检查、或把检查从一类挪到另一类，须经用户审查同意（3.3 第 11 条）。**例外**：快速检查单项实测超过 60 秒的，派活方直接挪进常驻验证的闸（用户已同意），开发线不等它。
 -/
 
-/-! @status 3.3c.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.3c.2
 
 2. 检查的 `when` 覆盖它实际扫描的全部目录；只改未覆盖目录的合并不触发它，违规会漏进 main。
 
 -/
-
-/-! @status 3.3c.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.4
 
@@ -1319,50 +1087,36 @@ def QuickPassed (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.4.1
 
 1. 每份任务书须能独立验收；拆分用于澄清目标、缩小无法推进的范围或分离自然独立成果，不把拆分等同于并行。有前后依赖的拆出任务可以串行接续。
 -/
-
-/-! @status 3.4.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.4.2
 
 2. 表头「预计要动哪儿」是提示，不是限制。
 -/
 
-/-! @status 3.4.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.4.3
 
 3. 旧任务书理清的代价高过重写时就归档，余下的写成新任务书；归档写清状态格的依据，不伪造交回。
 -/
-
-/-! @status 3.4.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.4.4
 
 4. 进度指标须写明是哪几个数，并指向结构性判据。
 -/
 
-/-! @status 3.4.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.4.5
 
 5. 修复常驻验证报出的红一律新开会话（`--fresh`）。
 -/
-
-/-! @status 3.4.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.4.6
 
 6. 执行方始终推不动时，先判断方向、判据和关键阻塞，再按 2.4 重定目标或拆分；不默认用更多任务、会话或并发解决方向问题。
 
 -/
-
-/-! @status 3.4.6: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.5
 
@@ -1372,50 +1126,36 @@ def QuickPassed (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.5: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.6
 
 ### 3.6 推进
 
 -/
 
-/-! @status 3.6: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.6.1
 
 1. 任务书链自行推进；交付模式、线的定位与 shiftboss 的问题由派活方直接定、直接改，写明理由。
 -/
-
-/-! @status 3.6.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.6.2
 
 2. 需求是否成立、是否引入新的能力类别需用户决定时，按 2.1 第 7 条登记「待你定」，只搁置依赖该决定的事项，其余工作继续。
 -/
 
-/-! @status 3.6.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.6.3
 
 3. 把要求归给用户前，沿来源链查用户原话；查不到的写成「派活方定」，向用户提起时说明是推断。
 -/
-
-/-! @status 3.6.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.6.4
 
 4. 登记选择或设计确认前，对照用户最近定的原则；已有答案的直接执行，不重复请求确认。
 -/
 
-/-! @status 3.6.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.6.5
 
 5. 用户需求原话有歧义且确实影响取舍时，用一句话写清理解与待定点，登记「待你定」；可独立推进的部分照常派发，不开问答等待。
 -/
-
-/-! @status 3.6.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.6.6
 
@@ -1423,22 +1163,16 @@ def QuickPassed (s : State) (t : TaskId) : Prop :=
 
 -/
 
-/-! @status 3.6.6: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.7
 
 ### 3.7 待办与空闲工作
 
 -/
 
-/-! @status 3.7: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.7.1
 
 1. 门铃是唤醒通知，处理范围以当前收件箱、简报、用户已授权的持续事项及自动开关为准；部分执行方在跑不免除派活方处理其余可办事项。
 -/
-
-/-! @status 3.7.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.7.2
 
@@ -1466,15 +1200,11 @@ def FollowupInputsReady (s : State) (t : TaskId) : Prop :=
 3. 暂不推进须写明具体阻塞或所缺新证据，并登记能解除它的触发条件；不能只因事项属于空闲工作或本轮门铃未点名它而延后。
 -/
 
-/-! @status 3.7.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 3.7.4
 
 4. 上述处理完成后按 3.0 的退出判据结束回复；接续要求不构成为等条件成立而轮询或占住当前轮次的理由。
 
 -/
-
-/-! @status 3.7.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 3.8
 
@@ -1495,22 +1225,16 @@ PARTIAL / INTEGRATED — 原线中断后恢复保留任务身份、合同核对�
 
 -/
 
-/-! @status 4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1
 
 ### 4.1 流程
 
 -/
 
-/-! @status 4.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1.1
 
 1. `git fetch origin`；任务书以 `origin/main` 上的为准。
 -/
-
-/-! @status 4.1.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.1.2
 
@@ -1526,21 +1250,15 @@ PARTIAL / INTEGRATED — 执行方任务操作要求匹配副本。分支切换�
 3. 切到该分支（远端没有就从 `origin/main` 建），合入 `origin/main`；`dispatch` 回显已切好并合过的跳过。
 -/
 
-/-! @status 4.1.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1.4
 
 4. 读 `contract.md` 与 `rounds.md`；`rounds.md` 末条为本轮交代。
 -/
 
-/-! @status 4.1.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1.5
 
 5. 按 `meta.json` 的 `完成标准` 查 [DONE.md](DONE.md) 第 2 节同名列：只做「必须」「是」的动作。
 -/
-
-/-! @status 4.1.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.1.6
 
@@ -1548,28 +1266,20 @@ PARTIAL / INTEGRATED — 执行方任务操作要求匹配副本。分支切换�
    表头「破坏性」为 `否` 时不得减少任何既有能力，不减少就做不成的停下标待议；为 `是` 时只可失去合同「允许失去的能力」所列，逐条在交回报告。
 -/
 
-/-! @status 4.1.6: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1.7
 
 7. 测试与构建线新增常驻测试在同一段内登记到 `shiftboss.toml` `[regen] plan` 的对应 gate。
 -/
-
-/-! @status 4.1.7: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.1.8
 
 8. 交回前再 `git fetch origin` 并合入 `origin/main`，解决冲突；合入触及本线判据的，在合入后的代码上重跑。
 -/
 
-/-! @status 4.1.8: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.1.9
 
 9. 交回引用的每份回显须出自最终代码，并覆盖交回所述的全部项；生成回显的临时脚本与回显一并留在证据目录，供派活方复现。
 -/
-
-/-! @status 4.1.9: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.1.10
 
@@ -1587,29 +1297,21 @@ PARTIAL / INTEGRATED — 交回需执行方写权及前台检查通过。Git 冲
 
 -/
 
-/-! @status 4.1.11: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.2
 
 ### 4.2 卡住
 
 -/
 
-/-! @status 4.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.2.1
 
 1. 做不到的不绕过：交回写明卡点并标待议，其余条目照常完成。
 -/
 
-/-! @status 4.2.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.2.2
 
 2. 卡点报告立即推送。
 -/
-
-/-! @status 4.2.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.2.3
 
@@ -1617,15 +1319,11 @@ PARTIAL / INTEGRATED — 交回需执行方写权及前台检查通过。Git 冲
 
 -/
 
-/-! @status 4.2.3: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.3
 
 ### 4.3 写权
 
 -/
-
-/-! @status 4.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.3.1
 
@@ -1640,8 +1338,6 @@ PARTIAL / INTEGRATED — 任务书执行方写权复用 CanWriteTaskbook。
 
 2. 发布数据是权威；页面与之不符时，默认页面有误。
 -/
-
-/-! @status 4.3.2: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.3.3
 
@@ -1676,29 +1372,21 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 6. 交回引用的回显、截图与转储放在 `out/<任务书名>/` 或 `out/<子目录>/<任务书名>/` 下，归档时整目录删除；干净检出与只为一次核对存在的大体积中间产物放系统临时目录，目录名含任务书名，用完即删。 归档清理包括派活方转存副本、执行副本与该任务的临时浏览器 profile、下载和静态包，不因转存到另一空间而永久保留。个别有长期价值的脚本、最小样本或结论，先按项目既有目录和写权经正常核对、提交与推送保存，再删除临时副本；仍被在办任务实际使用的最小输入移交给该任务，随其归档清理。项目、用户持久数据与共用验证现场不按任务残留清理。
 -/
 
-/-! @status 4.3.6: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.3.7
 
 7. 项目说明登记的共用验证现场（存档、即时存档等）按项目说明的缓存位置取用与生成，不放 `out/`，不随归档删除。
 -/
-
-/-! @status 4.3.7: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 4.3.8
 
 8. 表头「关联在办线」列出的线，可只读查询其会话了解改动范围与进度；不据此改变本线范围，不依赖其未合入的改动，需协调的写进交回。
 -/
 
-/-! @status 4.3.8: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 4.3.9
 
-9. 大 JSON 用 `shiftboss inspect <文件> --pointer /result/status` 先取明确字段；字典与数组分开显示类型和长度，不直接打印整段 reasons、state 或未知嵌套对象。它复用项目输出协议读取完整原件、校验引用，只限制显示，默认最多 4000 字节；省略的预览不能充当完整失败集合或通过证据。验证 run 用 `--case resource-contracts` 或 `--script engine/tools/structure-check.mjs` 按实际 command 取阶段；无匹配或不唯一时报错，不套用历史 gate 编号。查看成功不代表验证通过；需要门槛时加例如 `--pointer /returncode --expect-json 0`，不相等退出 1，读取或选择失败退出 2。事件按生产端协议和同调用身份配对，缺身份或终态保持未知，命令总退出前不冻结为最终通过。
+9. 大 JSON 用 `shiftboss inspect` 按需取明确字段，不直接打印整段未知嵌套对象；省略的预览不能充当完整失败集合或通过证据。事件按生产端协议和同调用身份配对，缺身份或终态保持未知，命令总退出前不冻结为最终通过。具体查询与门槛参数见 [OPERATIONS.md](OPERATIONS.md)。
 
 -/
-
-/-! @status 4.3.9: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5
 
@@ -1706,36 +1394,26 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 
 -/
 
-/-! @status 5: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.1
 
 1. 判据须能区分做成与没做成；新检查须反证：改回原样应失败。
 -/
-
-/-! @status 5.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.2
 
 2. 范围按需改动的文件倒推，含消费端。
 -/
 
-/-! @status 5.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.3
 
 3. 继承的前提须重新核实。
 -/
-
-/-! @status 5.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.4
 
 4. 复核走另一条独立路径。
 
 -/
-
-/-! @status 5.4: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.1
 
@@ -1757,30 +1435,21 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 
 -/
 
-/-! @status 5.1: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.1.1
 
 1. 任务书的每条判据须指向现成规则、执行入口和预期结果，尚缺的载体列入明确交付或后继任务。
 -/
-
-/-! @status 5.1.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.1.2
 
 2. 派活方核对结构化结论与少量关键证据；同源同结果复用，只有相关输入、实现或有效证据变化时才重核。
 -/
 
-/-! @status 5.1.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.1.3
 
 3. 文档说明、文件身份、检查接线与业务通过分别报告，不互相替代。
 
-
 -/
-
-/-! @status 5.1.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.2
 
@@ -1790,42 +1459,30 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 
 -/
 
-/-! @status 5.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.2.1
 
 1. 分工只按任务目标减少重复实现，写权长期只区分业务与检查两类；不做实例/领域/目录/逐文件写权分析，不把归属、借权、返权或依赖图作为编码与派发前置。
 -/
-
-/-! @status 5.2.1: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.2.2
 
 2. 任务范围应覆盖完成目标所需的相关源码；执行方直接修改相关实现和调用方，后提交的一方合入最新 main 并解决冲突，不覆盖或丢弃他人改动；检查、测试与冻结项仍按已有明确授权处理。
 -/
 
-/-! @status 5.2.2: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.2.3
 
 3. 未经用户明确要求，禁止计算或校验任何 SHA，禁止以 SHA 作为派发、续派、审阅、合并或归档条件；不得自行设例外。
 -/
-
-/-! @status 5.2.3: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.2.4
 
 4. 文件变动、候选与提交关系直接使用 Git、git status 和 git diff 跟踪，不另建逐文件身份或摘要台账。
 -/
 
-/-! @status 5.2.4: UNFORMALIZED（未纳入本版数学语义） -/
-
 /-! @original 5.2.5
 
 5. 任务书写目标和必要边界；交回简述实际代码改动、已有检查结果及确切未完项，不写大篇幅依赖、读写权或身份分析，不为报告新增脚本。
 -/
-
-/-! @status 5.2.5: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! @original 5.2.6
 
@@ -1834,123 +1491,6 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 简报“交付推进”按 main 的 Git 历史统计自最近源码合入后的连续仅报告交回；重复门铃、任务分派、文档同步与归档不增加计数，新的源码合入后清零。默认连续5次告警，进入简报「该你处理」与既有Stop收尾提醒；达到阈值或计数增长时提醒，未变化不反复拦截，不阻塞乙方编码或提交，不新增检查；派活方说明瓶颈并调整行动，无法判断或决断时用 ask。未提交代码不当已集成成果。
 
 -/
-
-/-! @status 5.2.6: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 6
-
-## 6. 通用开发约束
-
-各项目沿用；项目只在自身说明里补具体路径与口径。
-
-| 约束 | 规则 | 落实 |
-| --- | --- | --- |
-| 不减能力、不留兼容 | 改动默认不减少既有能力；靠同一提交把调用方与数据改到新形，不写兼容层、适配层、迁移别名或双写；确需失去的能力逐条列出 | 表头「破坏性」（3.2 第 7 条） |
-| 环境包安装 | 环境包缺失时提醒用户自行安装；未经用户明确要求，不得在项目或执行副本内安装环境包 | 派活、开发与环境准备 |
-| 依赖显式 | 用到的依赖写在自身声明里、经明文接口取得；不靠全局预载、全量登记或调用方顺带准备；缺声明即报错，不静默回退 | 项目登记的显式依赖检查 |
-| 修在共用处 | 同类缺陷修在共用部件上，不逐页补丁；改共用部件列出全部使用方 | 合同（TEMPLATE 第 3 节第 13 条） |
-| 退化归因 | 修复交回写引入提交与归类：他处改动击穿本处（架构问题）或同一功能内改动失误（执行问题） | 合同（TEMPLATE 第 3 节第 19 条） |
-| 检查不由被检者改 | 检查脚本、已登记测试与基线只许表头「改检查：是」的线改；基线只减不增 | 推送守卫、合并检查（DONE 第 2 节） |
-| 布局固定 | 页面布局以几何指纹基线固定；基线写权统一用「改检查：是」，实际页面规则照常校验 | 检查写权守卫、页面闸 |
-| 写权分类 | 业务代码开放；检查、测试和基线按main任务书「改检查」授权，不逐目录/文件授权 | 共用检查代码分类、推送与合并入口 |
-| 生成输入 | 普通开发只交源码；由常驻验证按实际源批量生成并报告失败，不阻断源码合入 | `shiftboss verify`；专项取证许可见 DONE 第 2 节 |
-| 页面验收 | 开发线只点名少量路由与交互样本，不跑页面矩阵；全量与影响面由常驻验证核对；未通过的在 main 同负载对照，与 main 相同的认可 | 合同（TEMPLATE 第 3 节第 20 条） |
-| 说明的去处 | 机制解释、限制说明、实现取舍与未确认项写进交回；界面只放用户操作所需的名称、值与状态（不可写原因进选择器状态栏），代码注释按第 7 节写法 | 合同、派活方合入时核对 |
-| 看图 | 布局判据先用页面闸的 JSON（几何、指纹、就绪状态）；截图只在判据需要视觉判断时查看，一轮内集中在末尾看 | 带图会话下一轮开新会话（`shiftboss dispatch`） |
-| 共用主机 | 重度验证不放开发线；开发线浏览器核对并发 1；不设全机浏览器名额；耗时不设硬门槛，卡死按无进展判；页面核对、巡检与性能工作让开发线：页面核对前等 1 分钟负载低于 20（最多 60 分钟，仍不满足则与 main 同负载对照），巡检与定时项在高负载时暂停 | DONE 第 2 节、常驻验证（`patrol.HIGH_LOAD`） |
-| 快速检查轻量 | 合入时的快速检查单项超过 60 秒移入常驻验证 | 3.3c |
-| 推理强度 | 派活方按该线表现调整执行方推理强度 | 表头「推理强度」（3.2 第 3 条） |
-
--/
-
-/-! @status 6: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7
-
-## 7. 写法
-
-适用于新写与修改的文档、任务书、交回与代码注释。**例外**：归档不追改；存量文档的写法与术语在下次修改时一并改。
-
--/
-
-/-! @status 7: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.1
-
-1. 写成条款：一条一句，只写规则。
--/
-
-/-! @status 7.1: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.2
-
-2. 规则须自解释；只有例外或歧义才加说明，且只说明例外本身。
--/
-
-/-! @status 7.2: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.3
-
-3. 同一内容只写一处，其余引用。
--/
-
-/-! @status 7.3: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.4
-
-4. 不写经过：日期、次数、线名、「曾经」不入文档。
--/
-
-/-! @status 7.4: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.5
-
-5. 不写工具用法；工具细节写在工具自身，文档只写用途。
--/
-
-/-! @status 7.5: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.6
-
-6. 不重述：已写明的规则不再附解释、举例或强调。
--/
-
-/-! @status 7.6: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.7
-
-7. 自查：删去任一句后规则不丢失，则删去。
--/
-
-/-! @status 7.7: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.8
-
-8. 按对象不同的规则写成表格：每行一类对象，末行「默认」管未登记与新增的；不写泛泛条款。
--/
-
-/-! @status 7.8: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.9
-
-9. 术语以项目架构依据的术语一节为准。
--/
-
-/-! @status 7.9: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.10
-
-10. 归档以外的文档始终有效：引用的路径、接口与事实一失效即改。
--/
-
-/-! @status 7.10: UNFORMALIZED（未纳入本版数学语义） -/
-
-/-! @original 7.11
-
-11. 代码层面的术语（语法、API、类型与工具名，如 try/catch、Proxy、capture）写原文，不译。
--/
-
-/-! @status 7.11: UNFORMALIZED（未纳入本版数学语义） -/
 
 /-! # 组合语义
 
@@ -2616,17 +2156,45 @@ theorem followup_can_starve : ¬ Goal_followup_eventually_resolved := by
     hActive (fun _ => step) pending (fun _ _ => ⟨published, checked, 0, appointed, rfl⟩)
   exact done pending
 
-/-- 对任一固定事件，若从某时刻起持续存在允许的下一步，该事件最终会发生。
-    公平性是执行的额外假设，不由当前工作流条款自动保证。 -/
-def WeaklyFair (state : Nat → State) (event : Nat → Event) : Prop :=
-  ∀ start action,
+/-- 自动合入后任务进入待复核态：普通归档与重排均被阻止，须由当值派活方 ack 归档。 -/
+theorem auto_merged_requires_ack {s next after : State} {a : SessionId} {t : TaskId}
+    {archivedAt : Nat} (auto : Step s (.autoMerge t) next) :
+    (next.task t).awaitingAck = true ∧
+    (¬ Step next (.archive a t archivedAt) after) ∧
+    (¬ Step next (.requeue a t) after) := by
+  cases auto
+  refine ⟨by simp [merged], ?_, ?_⟩
+  · intro plainArchive
+    cases plainArchive with
+    | archive _ _ _ _ notAwaiting _ =>
+      simp [merged] at notAwaiting
+  · intro plainRequeue
+    cases plainRequeue with
+    | requeue _ _ _ _ _ _ _ notAwaiting =>
+      simp [merged] at notAwaiting
+
+/-- 对某一具体动作的弱公平：若从某时刻起该动作持续可执行，则它最终会发生。
+    公平性只施加于工作流履约动作，不施加于 `sessionExit`、`withdraw` 等环境扰动，
+    以免强制环境破坏而与稳定性前提矛盾。 -/
+def WeaklyFairAction (state : Nat → State) (event : Nat → Event) (action : Event) : Prop :=
+  ∀ start,
     (∀ n, start ≤ n → ∃ next, Step (state n) action next) →
     ∃ n, start ≤ n ∧ event n = action
+
+/-- 对某一类动作（如任意当值会话关闭同一任务的补核）的弱公平：
+    若从某时刻起每步都存在该类可执行动作，则该类动作最终会发生。 -/
+def WeaklyFairClass (state : Nat → State) (event : Nat → Event) (P : Event → Prop) : Prop :=
+  ∀ start,
+    (∀ n, start ≤ n → ∃ e next, P e ∧ Step (state n) e next) →
+    ∃ n, start ≤ n ∧ P (event n)
+
+def CloseFollowupEvent (t : TaskId) (e : Event) : Prop :=
+  ∃ a, e = .closeFollowup a t
 
 theorem fair_followup_resolution (state : Nat → State) (event : Nat → Event)
     (start : Nat) (t : TaskId) (a : SessionId)
     (steps : ∀ n, Step (state n) (event n) (state (n + 1)))
-    (fair : WeaklyFair state event)
+    (fair : WeaklyFairAction state event (.closeFollowup a t))
     (pending : PendingFollowup (state start) t)
     (requirements : ∀ n, start ≤ n → (state n).known t ∧ DispatcherOnDuty (state n) a ∧
       FollowupInputsReady (state n) t ∧ (state n).followupChecked t) :
@@ -2638,7 +2206,7 @@ theorem fair_followup_resolution (state : Nat → State) (event : Nat → Event)
     by_cases atStart : start = n
     · simpa [← atStart] using pending
     · exact Classical.byContradiction (fun notPending => never ⟨n, by omega, notPending⟩)
-  obtain ⟨n, lower, scheduled⟩ := fair start (.closeFollowup a t) (by
+  obtain ⟨n, _, scheduled⟩ := fair start (by
     intro n lower
     obtain ⟨known, authorized, received, checked⟩ := requirements n lower
     exact ⟨_, Step.closeFollowup (state n) a t known authorized (alwaysPending n lower) received checked⟩)
@@ -2646,15 +2214,199 @@ theorem fair_followup_resolution (state : Nat → State) (event : Nat → Event)
   rw [scheduled] at closes
   exact never ⟨n + 1, by omega, close_step_resolves_followup closes⟩
 
-/-- OPEN：当值会话允许交接时，事件级弱公平能否保证后补核活性。
-    这里保留原调度假设供进一步分析。任务创建、前置调整的总体活性另待形式化。 -/
+/-- 活性前提可满足性见证：存在同时满足 `WeaklyFairAction` 与 `WeaklyFairClass`
+    及持续前置的合法可达轨迹，避免活性定理成为真空真理。 -/
+theorem fair_followup_witness_exists :
+    ∃ (state : Nat → State) (event : Nat → Event),
+      Reachable (state 0) ∧
+      (∀ n, Step (state n) (event n) (state (n + 1))) ∧
+      PendingFollowup (state 0) 0 ∧
+      WeaklyFairAction state event (.closeFollowup 0 0) ∧
+      WeaklyFairClass state event (CloseFollowupEvent 0) ∧
+      (∀ n, (state n).known 0 ∧ DispatcherOnDuty (state n) 0 ∧
+        FollowupInputsReady (state n) 0 ∧ (state n).followupChecked 0) := by
+  obtain ⟨s, reached, pending, known, _, appointed, published, checked⟩ :=
+    followup_without_owner_reachable
+  let active := transferAuthority s 0
+  let closed := updateTask active 0 { active.task 0 with followup := false }
+  let trace : Nat → State := fun n => match n with | 0 => active | _ + 1 => closed
+  let act : Nat → Event := fun n => match n with | 0 => .closeFollowup 0 0 | _ + 1 => .userPrompt 0
+  have hClose : Step active (.closeFollowup 0 0) closed :=
+    Step.closeFollowup active 0 0 known ⟨appointed, rfl⟩ pending published checked
+  have hLoop : Step closed (.userPrompt 0) closed := by
+    have same : transferAuthority closed 0 = closed := rfl
+    exact same ▸ Step.userPrompt closed 0 appointed
+  refine ⟨trace, act, .next reached (.userPrompt s 0 appointed), ?_, pending, ?_, ?_, ?_⟩
+  · intro n
+    cases n with
+    | zero => exact hClose
+    | succ _ => exact hLoop
+  · intro start enabled
+    cases start with
+    | zero => exact ⟨0, Nat.le_refl 0, rfl⟩
+    | succ k =>
+      obtain ⟨_, step⟩ := enabled (k + 1) (Nat.le_refl _)
+      cases step with
+      | closeFollowup _ _ _ _ registered _ _ =>
+        simp [trace, closed] at registered
+  · intro start enabled
+    cases start with
+    | zero => exact ⟨0, Nat.le_refl 0, ⟨0, rfl⟩⟩
+    | succ k =>
+      obtain ⟨e, _, ⟨a, rfl⟩, step⟩ := enabled (k + 1) (Nat.le_refl _)
+      cases step with
+      | closeFollowup _ _ _ _ registered _ _ =>
+        simp [trace, closed] at registered
+  · intro n
+    cases n with
+    | zero => exact ⟨known, ⟨appointed, rfl⟩, published, checked⟩
+    | succ _ => exact ⟨known, ⟨appointed, rfl⟩, published, checked⟩
+
+/-- 候选活性（交接 + 固定会话级弱公平）：当值会话允许交接，
+    每个固定会话的关闭事件各自满足弱公平，是否足以保证补核关闭。 -/
 def Goal_fair_followup_across_handoffs : Prop :=
-  ∀ (state : Nat → State) (event : Nat → Event), WeaklyFair state event →
-    ∀ start t, Reachable (state start) → (∀ n, Step (state n) (event n) (state (n + 1))) →
+  ∀ (state : Nat → State) (event : Nat → Event) (start : Nat) (t : TaskId),
+    (∀ a, WeaklyFairAction state event (.closeFollowup a t)) →
+    Reachable (state start) → (∀ n, Step (state n) (event n) (state (n + 1))) →
     PendingFollowup (state start) t →
-    (∀ n, start ≤ n → FollowupInputsReady (state n) t ∧
+    (∀ n, start ≤ n → (state n).known t ∧ FollowupInputsReady (state n) t ∧
       (state n).followupChecked t ∧ ∃ a, DispatcherOnDuty (state n) a) →
     ∃ finish, start < finish ∧ ¬ PendingFollowup (state finish) t
+
+def handoffInitial : State :=
+  { followupInitial with dispatcher := fun a => a = 0 ∨ a = 1 }
+
+/-- 两位派活方之间持续交接时，对任一固定会话而言 `.closeFollowup a t` 都不持续可执行，
+    因此仅靠固定会话级弱公平无法保证补核关闭。 -/
+theorem handoff_event_fairness_insufficient : ¬ Goal_fair_followup_across_handoffs := by
+  intro goal
+  let active := transferAuthority handoffInitial 0
+  let running := updateTask active 0
+    { active.task 0 with phase := .running, sessionOpen := true, process := .running, rounds := 1 }
+  let returned := updateTask running 0
+    { running.task 0 with delivery := .done, hasUnmerged := true, phase := .returned }
+  let integrated := merged returned 0 false
+  let reviewed := updateTask integrated 0 { integrated.task 0 with resolution := .publicationOnly }
+  let closed := archived reviewed 0 0
+  let registered := updateTask closed 0 { closed.task 0 with followup := true }
+  let published :=
+    { registered with publication := fun p => if p = 0 then .published else registered.publication p }
+  let s0 := transferAuthority published 0
+  let s1 := transferAuthority published 1
+  have hInitial : Initial handoffInitial :=
+    ⟨fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ h => h, fun _ => rfl⟩
+  have hDisp0 : handoffInitial.dispatcher 0 := Or.inl rfl
+  have hDisp1 : handoffInitial.dispatcher 1 := Or.inr rfl
+  have hActive : Reachable active := .next (.initial _ hInitial) (.userPrompt _ _ hDisp0)
+  have hDispatch : CanDispatch active 0 0 :=
+    ⟨rfl, ⟨hDisp0, rfl⟩, rfl, by change 0 < 20; decide, fun _ h => False.elim h,
+      fun _ h => False.elim h, trivial, ⟨[], rfl, by simp⟩, 1, rfl, trivial⟩
+  have hRunning : Reachable running := .next hActive (.dispatch active 0 0 hDispatch)
+  have hDelivery : CanDeliver running 1 0 .done :=
+    ⟨rfl, ⟨rfl, trivial, rfl, rfl⟩, rfl, fun _ _ => trivial, fun h => by cases h⟩
+  have hReturned : Reachable returned := .next hRunning (.deliver running 1 0 .done hDelivery)
+  have visible : rule_3_3_18 returned 0 := by
+    rintro ⟨blind, _⟩
+    cases blind
+  have hMerge : CanMerge returned 0 0 := by
+    refine ⟨⟨hDisp0, rfl⟩, ⟨rfl, by change Phase.returned ≠ .archived; decide, rfl,
+      fun _ h => False.elim h, visible, fun _ _ => trivial, fun h => False.elim h⟩, ?_⟩
+    intro impossible
+    cases impossible
+  have hIntegrated : Reachable integrated := .next hReturned (.merge returned 0 0 hMerge)
+  have hReviewed : Reachable reviewed :=
+    .next hIntegrated (.review integrated 0 0 .publicationOnly rfl ⟨hDisp0, rfl⟩ rfl)
+  have hArchive : CanArchive reviewed 0 0 :=
+    ⟨rfl, ⟨hDisp0, rfl⟩, ⟨rfl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))⟩, fun h => by cases h⟩
+  have hClosed : Reachable closed := .next hReviewed (.archive reviewed 0 0 0 hArchive rfl (by decide))
+  have hRegistered : Reachable registered :=
+    .next hClosed (.registerFollowup closed 0 0 rfl ⟨hDisp0, rfl⟩ ⟨rfl, 0, rfl⟩ rfl)
+  have hPublished : Reachable published := .next hRegistered (.publish registered 0 rfl)
+  have hS0 : Reachable s0 := .next hPublished (.userPrompt published 0 hDisp0)
+  let trace : Nat → State := fun n => if n % 2 = 0 then s0 else s1
+  let act : Nat → Event := fun n => if n % 2 = 0 then .userPrompt 1 else .userPrompt 0
+  have hSteps : ∀ n, Step (trace n) (act n) (trace (n + 1)) := by
+    intro n
+    by_cases even : n % 2 = 0
+    · have odd : (n + 1) % 2 ≠ 0 := by omega
+      simp only [trace, act, even, odd, ↓reduceIte]
+      have eq1 : transferAuthority s0 1 = s1 := rfl
+      exact eq1 ▸ Step.userPrompt s0 1 hDisp1
+    · have evenNext : (n + 1) % 2 = 0 := by omega
+      simp only [trace, act, even, evenNext, ↓reduceIte]
+      have eq0 : transferAuthority s1 0 = s0 := rfl
+      exact eq0 ▸ Step.userPrompt s1 0 hDisp0
+  have hFair : ∀ a, WeaklyFairAction trace act (.closeFollowup a 0) := by
+    intro a start enabled
+    by_cases isZero : a = 0
+    · subst isZero
+      let m := if start % 2 = 0 then start + 1 else start
+      have hmGe : start ≤ m := by dsimp [m]; split <;> omega
+      have hmOdd : m % 2 ≠ 0 := by dsimp [m]; split <;> omega
+      obtain ⟨_, step⟩ := enabled m hmGe
+      simp only [trace, hmOdd, ↓reduceIte] at step
+      cases step with
+      | closeFollowup _ _ _ auth _ _ _ =>
+        have zeroEqOne : (0 : Nat) = 1 := auth.2
+        cases zeroEqOne
+    · let m := if start % 2 = 0 then start else start + 1
+      have hmGe : start ≤ m := by dsimp [m]; split <;> omega
+      have hmEven : m % 2 = 0 := by dsimp [m]; split <;> omega
+      obtain ⟨_, step⟩ := enabled m hmGe
+      simp only [trace, hmEven, ↓reduceIte] at step
+      cases step with
+      | closeFollowup _ _ _ auth _ _ _ =>
+        exact False.elim (isZero auth.2)
+  have hReady : ∀ n, 0 ≤ n → (trace n).known 0 ∧ FollowupInputsReady (trace n) 0 ∧
+      (trace n).followupChecked 0 ∧ ∃ a, DispatcherOnDuty (trace n) a := by
+    intro n _
+    have inputs0 : FollowupInputsReady s0 0 := by
+      intro p target
+      change p = 0 at target
+      subst p
+      rfl
+    have inputs1 : FollowupInputsReady s1 0 := by
+      intro p target
+      change p = 0 at target
+      subst p
+      rfl
+    by_cases even : n % 2 = 0
+    · simp only [trace, even, ↓reduceIte]
+      exact ⟨rfl, inputs0, trivial, 0, hDisp0, rfl⟩
+    · simp only [trace, even, ↓reduceIte]
+      exact ⟨rfl, inputs1, trivial, 1, hDisp1, rfl⟩
+  obtain ⟨finish, _, done⟩ := goal trace act 0 0 hFair hS0 hSteps rfl hReady
+  by_cases even : finish % 2 = 0
+  · simp only [trace, even, ↓reduceIte] at done
+    exact done rfl
+  · simp only [trace, even, ↓reduceIte] at done
+    exact done rfl
+
+/-- 交接场景下的正结果：只要弱公平落在「由当前任意当值会话关闭该任务补核」
+    这一动作类上，即使派活会话频繁交接，补核仍必然最终关闭。 -/
+theorem role_fair_followup_across_handoffs (state : Nat → State) (event : Nat → Event)
+    (start : Nat) (t : TaskId)
+    (steps : ∀ n, Step (state n) (event n) (state (n + 1)))
+    (fair : WeaklyFairClass state event (CloseFollowupEvent t))
+    (pending : PendingFollowup (state start) t)
+    (requirements : ∀ n, start ≤ n → (state n).known t ∧ FollowupInputsReady (state n) t ∧
+      (state n).followupChecked t ∧ ∃ a, DispatcherOnDuty (state n) a) :
+    ∃ finish, start < finish ∧ ¬ PendingFollowup (state finish) t := by
+  apply Classical.byContradiction
+  intro never
+  have alwaysPending : ∀ n, start ≤ n → PendingFollowup (state n) t := by
+    intro n lower
+    by_cases atStart : start = n
+    · simpa [← atStart] using pending
+    · exact Classical.byContradiction (fun notPending => never ⟨n, by omega, notPending⟩)
+  obtain ⟨n, _, a, scheduled⟩ := fair start (by
+    intro n lower
+    obtain ⟨known, received, checked, a, authorized⟩ := requirements n lower
+    exact ⟨.closeFollowup a t, _, ⟨a, rfl⟩,
+      Step.closeFollowup (state n) a t known authorized (alwaysPending n lower) received checked⟩)
+  have closes := steps n
+  rw [scheduled] at closes
+  exact never ⟨n + 1, by omega, close_step_resolves_followup closes⟩
 
 #print axioms reachable_unique
 #print axioms red_noninterference
@@ -2672,7 +2424,11 @@ def Goal_fair_followup_across_handoffs : Prop :=
 #print axioms local_progress_false
 #print axioms followup_has_owner_false
 #print axioms followup_can_starve
+#print axioms auto_merged_requires_ack
 #print axioms fair_followup_resolution
+#print axioms fair_followup_witness_exists
+#print axioms handoff_event_fairness_insufficient
+#print axioms role_fair_followup_across_handoffs
 #print axioms recover_requires_interrupted_worker
 #print axioms split_archive_requires_successor
 #print axioms archived_phase_is_permanent
