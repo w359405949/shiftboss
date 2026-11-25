@@ -8,7 +8,9 @@
 - **执行方**（Codex 等编程代理）各在自己的工作副本和分支上干活，干完推送。
 - 推送会**响门铃**，叫醒派活方来核对；合并后由**常驻验证**在独立副本里生成并跑测试，出了问题再响门铃。
 
-设计细节见 [DESIGN.md](DESIGN.md)；派活方与执行方要遵守的流程规则见 [src/shiftboss/docs/README.md](src/shiftboss/docs/README.md)。
+设计细节见 [DESIGN.md](DESIGN.md)。派活方与执行方的工作流可直接阅读 [随包发布的 Markdown 视图](src/shiftboss/docs/README.md)。
+
+工作流规则统一维护在 [Rules.lean](tools/formal/Rules.lean)。更新阅读视图和可选的 Lean 验证见 [规则维护说明](docs/formal/README.md)。日常工作流使用 Python 工具，安装和运行均无需 Lean。
 
 ## 为什么需要它
 
@@ -109,6 +111,7 @@ shiftboss merge --done <名字>                             # 收线归档
 ```text
 src/shiftboss/      包源码：命令、执行方插件、平台脚本、钩子
 src/shiftboss/docs/ 通用流程规则与任务书模板（装进项目的源）
+tools/formal/       工作流权威源、可选的 Lean 验证和 Markdown 导出
 tests/              测试
 DESIGN.md           设计
 ```
