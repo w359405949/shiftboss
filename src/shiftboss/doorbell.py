@@ -21,6 +21,8 @@ from __future__ import annotations
 from shiftboss.paths import project_root
 
 import argparse
+import contextlib
+import io
 import os
 import re
 import subprocess
@@ -110,7 +112,7 @@ def default_path() -> Path:
 
 
 def watched_path(proc: psutil.Process, fallback: Path) -> Path | None:
-    """另一个监听器盯的是哪个门铃：命令行里给了 `--path` 就用那个，没给就是默认那个。"""
+    """另一个监听器盯的是哪个门铃：命令行给了 `--path` 用它；否则优先按该进程自己的 cwd 推导。"""
     try:
         argv = proc.cmdline()
     except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -120,7 +122,16 @@ def watched_path(proc: psutil.Process, fallback: Path) -> Path | None:
             i = argv.index(flag)
             if i + 1 < len(argv):
                 return Path(argv[i + 1])
-    return fallback
+    try:
+        cwd = Path(proc.cwd())
+    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+        return fallback
+    from shiftboss.paths import origin_path
+    try:
+        origin = origin_path(cwd)
+    except Exception:
+        origin = None
+    return bell_path(origin) if origin is not None else fallback
 
 
 def rival_listeners(path: Path, fallback: Path, *, include_current: bool = False) -> list[psutil.Process]:
@@ -137,6 +148,8 @@ def rival_listeners(path: Path, fallback: Path, *, include_current: bool = False
         if proc.pid in me:
             continue
         argv = proc.info.get("cmdline") or []
+        if "--detach" in argv:
+            continue  # 后台启动器不持门铃锁，不作为待替换的监听器。
         names = [a.replace("\\", "/") for a in argv]
         is_listener = (any(a in LISTENER_MODULES or a.endswith("shiftboss/doorbell.py")
                            for a in names)
@@ -224,7 +237,7 @@ def say(text: str) -> None:
 
 # 不叫醒派活方的行：全绿的验证、红数与上一份相同的验证（上一份已响过），以及派活方自己 `verify claim` 回响的认领。
 # 巡检的红页逐页记进门铃但不叫醒：一遍可能上百页，派活方醒来时按 `shiftboss patrol status` 成批归因。
-GREEN = re.compile(r"verification (?:[0-9a-f]{40} red=(?:0 |\d+ delta=0;)|claimed |patrol red )")
+GREEN = re.compile(r"verification (?:[0-9a-f]{40} red=(?:0 |\d+ delta=0(?:;|$))|claimed |patrol red )")
 
 
 def drain(path: Path, offset: int, ignore_green: bool = False) -> tuple[int, bool]:
@@ -303,7 +316,19 @@ def _event_time(line: str) -> float | None:
 # BASH_MAX_TIMEOUT_MS 把上限抬到 6 小时）；超过时限的心跳永远等不到。
 # 心跳固定每 50 分钟一次：不因推送或其他通知顺延；监听器响铃后持续运行。
 HEARTBEAT_MINUTES = 50
-REARM_COMMAND = f"shiftboss bell --ignore-green --heartbeat-minutes {HEARTBEAT_MINUTES}（单独一条后台命令）"
+
+
+def rearm_command(env: dict[str, str] | os._Environ[str] | None = None) -> str:
+    source = os.environ if env is None else env
+    if source.get("CODEX_THREAD_ID") or source.get("CODEX_SESSION_ID"):
+        return f"shiftboss bell --detach --ignore-green --heartbeat-minutes {HEARTBEAT_MINUTES}"
+    if source.get("ANTIGRAVITY_CONVERSATION_ID") or source.get("ANTIGRAVITY_AGENT"):
+        return (f"shiftboss bell --once --ignore-green --heartbeat-minutes {HEARTBEAT_MINUTES}"
+                "（单独一条后台 run_command，WaitMsBeforeAsync=500）")
+    return f"shiftboss bell --ignore-green --heartbeat-minutes {HEARTBEAT_MINUTES}（单独一条后台命令）"
+
+
+REARM_COMMAND = rearm_command()
 
 
 def heartbeat_schedule_path(path: Path) -> Path:
@@ -400,7 +425,7 @@ def ring_idle_audit(path: Path) -> None:
 
 
 def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False,
-          ignore_green: bool = False) -> int:
+          ignore_green: bool = False, notify=None, ready=None) -> int:
     lock_path = path.parent / "bell.lock"
     if not path.parent.exists():
         raise SystemExit(f"门铃所在目录不存在：{path.parent}")
@@ -411,7 +436,13 @@ def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False
         due = next_heartbeat_at(anchor, heartbeat_seconds, started)
         next_heartbeat = None if due is None else time.monotonic() + due - time.time()
         offset = read_mark(path)
+        write_mark(path, offset)
+        if ready:
+            ready()
         while True:
+            if notify:
+                from shiftboss.state import require_dispatcher
+                require_dispatcher()
             # 先独立判定周期，再读取事件；持续有推送也不能饿死心跳。
             now = time.monotonic()
             if next_heartbeat is not None and now >= next_heartbeat:
@@ -420,17 +451,92 @@ def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False
                 # 跳过阻塞期间错过的周期，保持原相位，不补发一串过期心跳。
                 next_heartbeat += (int((now - next_heartbeat) // heartbeat_seconds) + 1) * heartbeat_seconds
             ring_ripe_todos(path)
-            offset, rang = drain(path, offset, ignore_green)
-            write_mark(path, offset)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                next_offset, rang = drain(path, offset, ignore_green)
             if rang:
-                say_stalled()
-                say_puzzles()
+                event = output.getvalue().rstrip()
+                with contextlib.redirect_stdout(output):
+                    say_stalled()
+                    say_puzzles()
+                if notify:
+                    try:
+                        notify(event)
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        say(f"门铃投递失败，保留游标稍后重试：{exc}")
+                        time.sleep(10)
+                        continue
+                say(output.getvalue().rstrip())
+                offset = next_offset
+                write_mark(path, offset)
                 ring_idle_audit(path)
                 if once:
                     return 0
+            else:
+                if output.getvalue().strip():
+                    say(output.getvalue().rstrip())
+                offset = next_offset
+                write_mark(path, offset)
             time.sleep(POLL_SECONDS)
     finally:
         handle.close()
+
+
+def codex_notifier(session_id: str, home: Path, report: Path):
+    """通知只写发生的事件；处理动作由工作流文档规定。"""
+    from shiftboss.state import write_state
+    from shiftboss.workers.codex import resolve_codex
+
+    def notify(event: str) -> None:
+        events = []
+        for line in event.splitlines():
+            text = re.sub(r"^门铃 \S+ (?:verification )?", "", line)
+            if text.startswith("codex/"):
+                text = "分支已推送：" + text
+            elif text.startswith("automerged "):
+                text = "已自动合入：" + text.removeprefix("automerged ")
+            events.append(text)
+        message = "ShiftBoss 门铃：\n" + "\n".join(events)
+        result = subprocess.run([str(resolve_codex()), "queue", "--thread", session_id,
+                                 "--message", message],
+                                env={**os.environ, "CODEX_HOME": str(home)},
+                                capture_output=True, text=True, encoding="utf-8", timeout=30)
+        status = {"pid": os.getpid(), "session": session_id, "codex_home": str(home),
+                  "at": datetime.now().isoformat(), "event": event,
+                  "status": "queued" if result.returncode == 0 else "failed",
+                  "result": (result.stdout + result.stderr).strip()}
+        write_state(report, status)
+        result.check_returncode()
+
+    return notify
+
+
+def detach(path: Path, args) -> int:
+    from shiftboss import native
+    from shiftboss.state import current_session_id
+    from shiftboss.workers.codex import user_home
+    session_id = current_session_id()
+    if not session_id or not (os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID")):
+        raise SystemExit("--detach 需要从 Codex 甲方 TUI 运行，以取得通知目标会话号")
+    argv = [sys.executable, "-B", "-m", MODULE, "--path", str(path),
+            "--heartbeat-minutes", str(args.heartbeat_minutes),
+            "--notify-thread", session_id, "--codex-home", str(user_home())]
+    if args.ignore_green:
+        argv.append("--ignore-green")
+    pid = native.spawn(argv, str(project_root()))
+    from shiftboss.state import read_state
+    report = path.parent / "bell-notify.json"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        status = read_state(report)
+        if status.get("pid") == pid and status.get("status") in ("listening", "queued"):
+            break
+        time.sleep(0.1)
+    else:
+        raise SystemExit(f"门铃后台进程未确认就绪：PID {pid}；检查 {path.parent / 'bell-listener.log'}")
+    print(f"门铃已 detach：PID {pid}，通知甲方会话 {session_id}。")
+    print(f"投递报告：{path.parent / 'bell-notify.json'}；运行日志：{path.parent / 'bell-listener.log'}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -444,12 +550,34 @@ def main(argv: list[str] | None = None) -> int:
                         help="响一次（门铃或心跳）就退出，供后台等待一次事件")
     parser.add_argument("--ignore-green", action="store_true",
                         help="全绿的验证行照样打印但不算响，不叫醒派活方")
+    parser.add_argument("--detach", action="store_true", help="后台持续监听，响铃时定向通知当前 Codex 甲方 TUI")
+    parser.add_argument("--notify-thread", help=argparse.SUPPRESS)
+    parser.add_argument("--codex-home", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     from shiftboss.state import require_dispatcher
     require_dispatcher()
     fallback = default_path()
+    path = (args.path or fallback).resolve()
+    if args.detach:
+        if args.once or args.notify_thread:
+            parser.error("--detach 持续监听，不与 --once 或 --notify-thread 共用")
+        return detach(path, args)
+    if args.notify_thread:
+        if not args.codex_home:
+            parser.error("--notify-thread 需要 --codex-home")
+        from shiftboss.state import write_state
+        report = path.parent / "bell-notify.json"
+        write_state(report, {"pid": os.getpid(), "session": args.notify_thread,
+                             "codex_home": str(args.codex_home), "status": "starting"})
+        notify = codex_notifier(args.notify_thread, args.codex_home, report)
+        def ready():
+            write_state(report, {"pid": os.getpid(), "session": args.notify_thread,
+                                 "codex_home": str(args.codex_home), "status": "listening"})
+        with (path.parent / "bell-listener.log").open("a", encoding="utf-8", buffering=1) as log:
+            with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                return watch(path, args.heartbeat_minutes, fallback, args.once, args.ignore_green, notify, ready)
     try:
-        return watch(args.path or fallback, args.heartbeat_minutes, fallback, args.once,
+        return watch(path, args.heartbeat_minutes, fallback, args.once,
                      args.ignore_green)
     except KeyboardInterrupt:
         return 0

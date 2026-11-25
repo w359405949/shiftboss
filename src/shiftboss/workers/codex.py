@@ -25,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 from shiftboss.paths import same_dir
@@ -66,7 +67,54 @@ def resolve_codex() -> Path:
 PROCESS_NAMES = ("codex.exe", "codex")
 CAN_QUEUE = True
 SESSION_WAIT = 30
-CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+def worker_home(root: Path | None = None) -> Path:
+    """同一项目的乙方共用状态与记忆；不使用甲方的 CODEX_HOME。"""
+    from shiftboss.config import control_dir
+    from shiftboss.inbox import origin_git_dir
+    from shiftboss.paths import project_root
+    root = root or project_root()
+    return (control_dir(origin_git_dir(root), root) / "codex-home").resolve()
+
+
+def user_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+
+
+def _toml_value(value) -> str:
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{json.dumps(k)} = {_toml_value(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(_toml_value, value)) + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def prepare_home(home: Path, check: bool = False) -> bool:
+    """只初始化登录与模型配置，不复制甲方的历史、记忆、指令或钩子。"""
+    source = user_home()
+    if home.resolve() == source:
+        raise ValueError("乙方 CODEX_HOME 不得与甲方共用")
+    wanted = ["config.toml"] + (["auth.json"] if (source / "auth.json").is_file() else [])
+    missing = [name for name in wanted if not (home / name).is_file()]
+    if check:
+        for name in missing:
+            print(f"缺乙方 Codex 配置：{home / name}")
+        return not missing
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if "config.toml" in missing:
+        path = source / "config.toml"
+        config = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        keys = ("model", "model_provider", "model_providers", "model_reasoning_effort",
+                "model_reasoning_summary", "service_tier", "cli_auth_credentials_store")
+        text = "\n".join(f"{key} = {_toml_value(config[key])}" for key in keys if key in config)
+        text += "\n\n[features]\nmemories = true\nexternal_agent_memory_import = false\n"
+        text += "\n[memories]\nuse_memories = true\ngenerate_memories = true\n"
+        (home / "config.toml").write_text(text, encoding="utf-8")
+    if "auth.json" in missing:
+        descriptor = os.open(home / "auth.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write((source / "auth.json").read_bytes())
+    return True
 
 
 def configured(argv: list[str]) -> bool:
@@ -87,31 +135,32 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 # 执行方只用 exec_command、write_stdin、apply_patch、view_image（实测 70 个会话、9330 次调用，
 # 网页搜索 0 次）；不用的内置工具关掉，省下每次请求的工具定义，也免得浏览器类工具往会话里塞截图。
 UNUSED_FEATURES = ("image_generation", "browser_use", "browser_use_external", "in_app_browser",
-                   "computer_use", "apps", "memories", "external_agent_memory_import")
+                   "computer_use", "apps", "hooks", "external_agent_memory_import")
 
 
 def tui_command(copy_win: str, prompt: str, *, resume_id: str | None = None, effort: str | None = None) -> list[str]:
-    """新派、续开、恢复共用：信任只传给这一次 TUI，不读写共享配置。
-
-    新派、续开和恢复 TUI 都用 `-c` 逐次传入副本信任；准备和派活代码不读写
-      `~/.codex/config.toml`，也没有写共享配置的兜底路径。
-    """
+    """新派、续开与恢复都使用乙方 CODEX_HOME；信任只传给这一次 TUI。"""
     # 路径是 TOML 表的带引号键，整个表是一个配置值，避免路径里的点被当成层级。
     project = json.dumps(str(Path(copy_win).resolve()), ensure_ascii=False)
     trust = "projects={" + project + '={trust_level="trusted"}}'
     if effort is not None and effort not in EFFORTS:
         raise ValueError(f"推理强度只能是 {'、'.join(EFFORTS)}：{effort}")
     disabled = [arg for feature in UNUSED_FEATURES for arg in ("--disable", feature)]
-    # 甲乙方只通过任务书与交回共享事实；新派与续派均不读写跨会话自动记忆。
-    return ([str(resolve_codex()), "-C", copy_win, "-c", trust, *disabled,
-             "-c", "memories.use_memories=false", "-c", "memories.generate_memories=false",
+    home = worker_home(Path(copy_win))
+    prepare_home(home)
+    if resume_id and not any((home / "sessions").rglob(f"rollout-*{resume_id}.jsonl")):
+        raise SystemExit(f"会话 {resume_id} 不在乙方 CODEX_HOME（{home}）；请以 --fresh 派新会话，不回退到甲方目录。")
+    return ([sys.executable, "-B", "-c", "from shiftboss.workers.codex import main; raise SystemExit(main())",
+             "--home", str(home),
+             "-C", copy_win, "-c", trust, *disabled, "--enable", "memories",
+             "-c", "memories.use_memories=true", "-c", "memories.generate_memories=true",
              "-s", "danger-full-access", "-a", "never"]
             + (["-c", f'model_reasoning_effort="{effort}"'] if effort else [])
             + (["resume", resume_id] if resume_id else []) + [prompt])
 
 
 def rollout_of(session_id: str) -> Path | None:
-    hits = list((CODEX_HOME / "sessions").rglob(f"rollout-*{session_id}.jsonl"))
+    hits = list((worker_home() / "sessions").rglob(f"rollout-*{session_id}.jsonl"))
     return hits[0] if hits else None
 
 
@@ -137,7 +186,8 @@ def newest_session(copy_win: str, since: float, previous: str | None = None,
     新任务书的台账里记下的是上一条线的会话号。
     """
     newest = None
-    for path in (CODEX_HOME / "sessions").rglob("rollout-*.jsonl"):
+    # 共享会话目录按派活方项目定位；执行副本可能正在解决配置合并冲突。
+    for path in (worker_home() / "sessions").rglob("rollout-*.jsonl"):
         try:
             if path.stat().st_mtime < since - 2:
                 continue
@@ -273,8 +323,8 @@ def texts_of(content) -> str:
 
 
 def parked_in_queue(session_id: str, message: str) -> bool:
-    """这条消息还躺在 `~/.codex/queue_1.sqlite` 里等这个会话消费。"""
-    db = Path(os.path.expanduser("~/.codex/queue_1.sqlite"))
+    """这条消息还躺在乙方 CODEX_HOME 的队列里等这个会话消费。"""
+    db = worker_home() / "queue_1.sqlite"
     if not db.exists():
         return False
     head = message[:40]
@@ -353,7 +403,7 @@ def queue_into(session_id: str, message: str, alive=None) -> bool:
     try:
         result = subprocess.run([str(resolve_codex()), "queue", "--thread", session_id,
                         "--message", message], capture_output=True, text=True,
-                       timeout=30)
+                       timeout=30, env={**os.environ, "CODEX_HOME": str(worker_home())})
     except subprocess.TimeoutExpired as exc:
         print('codex queue 未在命令时限内结束；投递未确认。')
         _queue_command_output(exc)
@@ -373,12 +423,25 @@ def queue_into(session_id: str, message: str, alive=None) -> bool:
 
 
 def prepare(copies: list[Path], check: bool) -> bool:
-    """信任随每次启动经 `-c` 传入（见 `tui_command`），副本不用登记。"""
-    return True
+    """同一项目的副本共用乙方 CODEX_HOME，信任仍随启动传入。"""
+    return all(prepare_home(home, check) for home in {worker_home(copy) for copy in copies})
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    env = os.environ.copy()
+    if args[:1] == ["--home"]:
+        from shiftboss.state import SESSION_ID_ENV_KEYS
+        env["CODEX_HOME"] = args[1]
+        args = args[2:]
+        for key in (
+            *SESSION_ID_ENV_KEYS,
+            "ANTIGRAVITY_AGENT",
+            "ANTIGRAVITY_TRAJECTORY_ID",
+            "ANTIGRAVITY_SOURCE_METADATA",
+            "ANTIGRAVITY_CSRF_TOKEN",
+        ):
+            env.pop(key, None)
     try:
         exe = resolve_codex()
     except SystemExit as err:
@@ -387,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     if args[:1] == ["--resolve-only"]:
         print(exe)
         return 0
-    return subprocess.run([str(exe), *args]).returncode
+    return subprocess.run([str(exe), *args], env=env).returncode
 
 
 if __name__ == "__main__":

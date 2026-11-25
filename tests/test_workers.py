@@ -20,18 +20,67 @@ INTERFACE = ("PROCESS_NAMES", "CAN_QUEUE", "SESSION_WAIT", "tui_command", "confi
 
 
 class Workers(unittest.TestCase):
-    def test_codex_new_and_resumed_workers_do_not_share_automatic_memory(self):
-        with patch.object(codex, "resolve_codex", return_value=Path("/bin/codex")):
+    def test_codex_workers_share_memory_in_separate_home(self):
+        with (tempfile.TemporaryDirectory() as temp,
+              patch.object(codex, "worker_home", return_value=Path(temp)),
+              patch.object(codex, "prepare_home") as prepare):
+            (Path(temp) / "sessions").mkdir()
+            (Path(temp) / "sessions" / "rollout-worker-session.jsonl").touch()
             for resume_id in (None, "worker-session"):
                 command = codex.tui_command("/tmp/worker", "按合同交付", resume_id=resume_id)
                 disabled = [command[i + 1] for i, arg in enumerate(command) if arg == "--disable"]
                 overrides = [command[i + 1] for i, arg in enumerate(command) if arg == "-c"]
-                self.assertIn("memories", disabled)
+                self.assertNotIn("memories", disabled)
                 self.assertIn("external_agent_memory_import", disabled)
-                self.assertIn("memories.use_memories=false", overrides)
-                self.assertIn("memories.generate_memories=false", overrides)
+                self.assertIn("hooks", disabled)
+                self.assertIn("memories.use_memories=true", overrides)
+                self.assertIn("memories.generate_memories=true", overrides)
+                self.assertEqual(command[command.index("--home") + 1], temp)
                 self.assertEqual(command[-3:] if resume_id else command[-1:],
                                  ["resume", resume_id, "按合同交付"] if resume_id else ["按合同交付"])
+            self.assertEqual(prepare.call_count, 2)
+            with self.assertRaisesRegex(SystemExit, "--fresh"):
+                codex.tui_command("/tmp/worker", "恢复", resume_id="boss-session")
+
+    def test_worker_home_initialization_excludes_boss_history_and_hooks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            boss, worker = Path(temp) / "boss", Path(temp) / "worker"
+            boss.mkdir()
+            (boss / "config.toml").write_text('model = "chosen-model"\n[hooks]\nsecret = "boss-only"\n')
+            (boss / "auth.json").write_text('{"test": "login"}')
+            (boss / "sessions").mkdir()
+            (boss / "memories").mkdir()
+            with patch.object(codex, "user_home", return_value=boss):
+                codex.prepare_home(worker)
+                self.assertEqual({p.name for p in worker.iterdir()}, {"config.toml", "auth.json"})
+                config = codex.tomllib.loads((worker / "config.toml").read_text())
+                self.assertEqual(config["model"], "chosen-model")
+                self.assertTrue(config["memories"]["use_memories"])
+                self.assertNotIn("hooks", config)
+                (worker / "config.toml").write_text('model = "worker-choice"\n')
+                codex.prepare_home(worker)
+                self.assertEqual((worker / "config.toml").read_text(), 'model = "worker-choice"\n')
+                with self.assertRaisesRegex(ValueError, "不得与甲方共用"):
+                    codex.prepare_home(boss)
+
+    def test_worker_launcher_sets_home_and_clears_parent_identity(self):
+        with (patch.dict(os.environ, {"CODEX_THREAD_ID": "boss", "CODEX_SESSION_ID": "boss"}),
+              patch.object(codex, "resolve_codex", return_value=Path("/bin/codex")),
+              patch.object(codex.subprocess, "run") as run):
+            codex.main(["--home", "/tmp/worker-home", "-C", "/tmp/copy", "合同"])
+            self.assertEqual(run.call_args.kwargs["env"]["CODEX_HOME"], "/tmp/worker-home")
+            self.assertNotIn("CODEX_THREAD_ID", run.call_args.kwargs["env"])
+            self.assertNotIn("CODEX_SESSION_ID", run.call_args.kwargs["env"])
+
+    def test_rollout_lookup_does_not_read_boss_home(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / "sessions").mkdir()
+            worker = home / "sessions" / "rollout-worker.jsonl"
+            worker.write_text('{}\n')
+            with patch.object(codex, "worker_home", return_value=home):
+                self.assertEqual(codex.rollout_of("worker"), worker)
+                self.assertIsNone(codex.rollout_of("boss"))
 
     def test_builtin_workers_implement_interface(self):
         self.assertEqual(set(WORKERS) >= {"codex", "agy", "omp"}, True)
@@ -52,6 +101,27 @@ class Workers(unittest.TestCase):
 
 
 class DispatcherIdentity(unittest.TestCase):
+    def test_workspace_claim_hook_excludes_executor_copies(self):
+        import io
+        from shiftboss.hooks import claim_dispatcher
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "project"
+            repo.mkdir()
+            for cwd, expected in ((str(repo), True), (temp, True), (str(Path(temp) / "project.shiftboss/codex1"), False)):
+                payload = json.dumps({"cwd": cwd, "session_id": "test-session"})
+                with (patch.object(sys, "argv", ["claim_dispatcher", "--repo", str(repo)]),
+                      patch.object(sys, "stdin", io.StringIO(payload)),
+                      patch("shiftboss.state.claim_dispatcher") as claim,
+                      patch.object(claim_dispatcher.os, "chdir")):
+                    claim_dispatcher.main()
+                    self.assertEqual(claim.called, expected)
+            with (patch.object(sys, "argv", ["claim_dispatcher", "--repo", str(repo)]),
+                  patch.object(sys, "stdin", io.StringIO(json.dumps({"cwd": str(repo), "session_id": "old-boss",
+                                                                     "prompt": "ShiftBoss 门铃通知（后台监听器）：event"}))),
+                  patch("shiftboss.state.claim_dispatcher") as claim):
+                claim_dispatcher.main()
+                claim.assert_not_called()
+
     def test_codex_worker_cannot_use_dispatcher_commands(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)

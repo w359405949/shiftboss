@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-EVENTS = frozenset(("SessionStart", "Interrupt", "UserPromptSubmit"))
+EVENTS = frozenset(("SessionStart", "Interrupt", "UserPromptSubmit", "PreInvocation"))
 MODULE = "shiftboss.hooks.auto_recover"
 RETRY_SECONDS = 60
 
@@ -25,22 +25,27 @@ RETRY_SECONDS = 60
 def authorized(repo: Path, payload: dict) -> bool:
     from shiftboss.config import control_dir
     from shiftboss.inbox import origin_git_dir
-    from shiftboss.state import read_state
-    cwd, session = payload.get("cwd"), payload.get("session_id")
-    if (payload.get("hook_event_name") not in EVENTS or not isinstance(cwd, str)
+    from shiftboss.state import payload_event_name, payload_session_id, read_state
+    cwd = payload.get("cwd")
+    session = payload_session_id(payload)
+    event = payload_event_name(payload)
+    if (event not in EVENTS or not isinstance(cwd, str)
             or Path(cwd).resolve() not in (repo, repo.parent)
-            or not isinstance(session, str) or not session):
+            or not session):
         return False
     owner = read_state(control_dir(origin_git_dir(repo), repo) / "dispatcher.json").get("session")
     return session == owner
 
 
-def launch(repo: Path, payload: dict) -> int:
+def launch(repo: Path, payload: dict, *, session_env: str = "CODEX_THREAD_ID") -> int:
     from shiftboss import config, native
+    from shiftboss.state import payload_event_name, payload_session_id
     if not authorized(repo, payload) or not config.automation("session_recover", repo):
         return 0
     argv = [sys.executable, "-B", "-m", MODULE, "--repo", str(repo), "--run",
-            "--session", payload["session_id"], "--event", payload["hook_event_name"]]
+            "--session", payload_session_id(payload) or "",
+            "--event", payload_event_name(payload) or "",
+            "--session-env", session_env]
     # 不继承 hook stdin，不等待 resume CLI，更不向当前主会话投「继续」。
     native.spawn(argv, str(repo))
     return 0
@@ -61,7 +66,8 @@ def perform(repo: Path, payload: dict) -> int:
         # 顺序到达的重放事件和启动失败同样限频；下次事件到达才重试，不自旋。
         if time.time() - previous.get("started_epoch", 0) < RETRY_SECONDS:
             return 0
-        entry = {"event": payload["hook_event_name"], "session": payload["session_id"],
+        entry = {"event": payload.get("hook_event_name") or payload.get("hookEventName"),
+                 "session": payload.get("session_id") or payload.get("conversationId"),
                  "started_epoch": time.time(), "pid": os.getpid(), "status": "running"}
         write_state(target, entry)
         log_path = directory / "auto-recover.log"
@@ -93,7 +99,7 @@ def install(repo: Path, path: Path) -> bool:
     argv = [sys.executable, "-B", "-m", MODULE, "--repo", str(repo)]
     command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
     before = json.dumps(data, sort_keys=True)
-    for event in sorted(EVENTS):
+    for event in ("Interrupt", "SessionStart", "UserPromptSubmit"):
         groups = hooks.setdefault(event, [])
         found = False
         for group in groups:
@@ -119,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--session")
+    parser.add_argument("--session-env", default="CODEX_THREAD_ID")
     parser.add_argument("--event", choices=sorted(EVENTS))
     parser.add_argument("--install-hooks", type=Path, help="幂等安装到明确指定的 Codex hooks.json；不改信任配置")
     args = parser.parse_args(argv)
@@ -129,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.run:
         if not args.session or not args.event:
             parser.error("--run 需要 --session 与 --event")
-        os.environ["CODEX_THREAD_ID"] = args.session
+        os.environ[args.session_env] = args.session
         return perform(repo, {"cwd": str(repo), "session_id": args.session, "hook_event_name": args.event})
     try:
         payload = json.load(sys.stdin)

@@ -8,9 +8,9 @@
 - **执行方**（Codex 等编程代理）各在自己的工作副本和分支上干活，干完推送。
 - 推送会**响门铃**，叫醒派活方来核对；合并后由**常驻验证**在独立副本里生成并跑测试，出了问题再响门铃。
 
-设计细节见 [DESIGN.md](DESIGN.md)。派活方与执行方的工作流可直接阅读 [随包发布的 Markdown 视图](src/shiftboss/docs/README.md)。
+设计细节见 [DESIGN.md](DESIGN.md)。派活方与执行方的核心工作流规则见 [src/shiftboss/docs/README.md](src/shiftboss/docs/README.md)（由 [Rules.lean](tools/formal/Rules.lean) 单源导出）；工具入口、命令参数、通用开发约束与写法独立维护在 [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md)。
 
-工作流规则统一维护在 [Rules.lean](tools/formal/Rules.lean)。更新阅读视图和可选的 Lean 验证见 [规则维护说明](docs/formal/README.md)。日常工作流使用 Python 工具，安装和运行均无需 Lean。
+规则维护、Markdown 导出与可选的 Lean 证明检查见 [规则维护说明](docs/formal/README.md)。日常工作流使用 Python 工具，安装和运行均无需 Lean。
 
 ## 为什么需要它
 
@@ -87,6 +87,10 @@ shiftboss merge origin/codex/<名字>                       # 核对通过后合
 shiftboss merge --done <名字>                             # 收线归档
 ```
 
+Codex TUI 甲方用 `shiftboss bell --detach --ignore-green --heartbeat-minutes 0` 挂起持续监听后继续其他工作；推送事件经 `codex queue` 定向投递到甲方会话，收到后运行 `shiftboss inbox list`。监听器在投递失败时保留游标重试，运行与投递记录在控制目录的 `bell-listener.log`、`bell-notify.json`。
+
+Codex 乙方共用控制目录下的 `codex-home/` 作为 `CODEX_HOME`，开启共享记忆；首次初始化只取用户的登录与模型配置，不复制甲方会话、记忆、指令或钩子。后续模型配置以该目录的 `config.toml` 为准。仍采用软隔离。
+
 其他常用命令：
 
 | 命令 | 用途 |
@@ -100,6 +104,16 @@ shiftboss merge --done <名字>                             # 收线归档
 
 各子命令的完整参数用 `shiftboss <子命令> --help` 查看。
 
+### 简报完整显示
+
+`shiftboss brief` 与 Stop 钩子完整显示当前问题，已归档修复的旧红保留在巡检原记录。包含修复的版本再报红时，该次回显进入当前问题。页面性能仅显示按中位耗时降序排列的最慢 3 页。阶段文档仍由派活方维护为简短、准确的重心说明；显示层不替它删减正文。
+
+简报按会话与当前前置条件显示任务状态。「在跑」统计正在执行的会话。「待输入终端」显示仍打开并等待输入的执行方副本。「排队」里的「就绪」包含可首派和可续派的任务，「阻塞」列出前置条件、待议、会话中断等原因。可处理的交回进入「待核对」，已合入且可以结案的任务进入「待收尾」。
+
+页面红按路由计数。「已认领」显示仍在办的责任任务书，执行与阻塞情况看对应任务在「在跑」或「排队」中的状态。
+
+派活方待办也显示「就绪」和「阻塞」，按等待来源汇总并逐条列出缺少的结果。待办的等待条件只约束该项跟进，任务调度以任务书前置和会话状态为准。发布门铃只说明发布条件已经满足。仍待原页面、工具闸或 Web 导出回执时，用 `shiftboss todo wait T1 --on 页面巡检 --reason "等原商店配置页的正式回执"` 登记。新建待办时可在 `todo add` 直接传入同一组选项。收到实际结果后可直接按正文办理，或者用 `shiftboss todo ready T1` 解除阻塞。原触发条件和门铃通知记录继续有效。
+
 ### 阶段进度表
 
 `control/PHASE.md` 的进度节以「进度表」结尾的二级标题开头，第一张表给出汇总。简报显示汇总和文档更新时间，分项与核对记录见阶段原文。
@@ -111,7 +125,7 @@ shiftboss merge --done <名字>                             # 收线归档
 ```text
 src/shiftboss/      包源码：命令、执行方插件、平台脚本、钩子
 src/shiftboss/docs/ 通用流程规则与任务书模板（装进项目的源）
-tools/formal/       工作流权威源、可选的 Lean 验证和 Markdown 导出
+tools/formal/       核心工作流规则单源、Markdown 导出与可选的 Lean 验证
 tests/              测试
 DESIGN.md           设计
 ```

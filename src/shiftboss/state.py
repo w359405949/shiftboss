@@ -82,12 +82,35 @@ def read_state(path: Path) -> dict:
 
 
 DISPATCHER_NAME = "dispatcher.json"
-SESSION_ID_ENV_KEYS = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID")
+SESSION_ID_ENV_KEYS = (
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+)
 
 
 def current_session_id() -> str | None:
-    """同一进程只按宿主提供的会话身份校验，不把 Codex 调用当成人工命令。"""
+    """同一进程只按宿主提供的会话身份校验，不把代理调用当成人工命令。"""
     return next((value for key in SESSION_ID_ENV_KEYS if (value := os.environ.get(key))), None)
+
+
+def payload_session_id(payload: dict) -> str | None:
+    """兼容 Claude/Codex (`session_id`) 与 Antigravity (`conversationId`) 钩子载荷。"""
+    for key in ("session_id", "conversationId"):
+        value = payload.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def payload_event_name(payload: dict) -> str | None:
+    """兼容 Claude/Codex (`hook_event_name`) 与 Antigravity (`hookEventName`) 事件名。"""
+    for key in ("hook_event_name", "hookEventName"):
+        value = payload.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
 
 
 def claim_dispatcher(session_id: str) -> None:
