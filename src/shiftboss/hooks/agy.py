@@ -7,7 +7,9 @@ Antigravity 的 hooks.json 与 Claude Code / Codex 有三处差异：
    - `PreToolUse`：`{"decision": "allow"|"deny", "reason": ...}`
    - `SessionStart`：`{"injectSteps": ...}`
    - `PostInvocation`：`{"injectSteps": [...], "terminationBehavior": ""|"force_continue"}`
-     （通过 `systemMessage.systemMessage` 注入完整简报；不附带 `metadata` 以兼容 Antigravity CLI 1.5.x protojson 解析）
+     （在最终回复结束时运行 `show_brief`、落盘快照与纯文本，并在出现新增「该你处理」项时拦停；
+     Antigravity CLI 1.5.x TUI 默认隐藏 `system_message` 且不支持 `metadata.user_markdown`，
+     故放行时不向模型轨迹重复注入 20KB 简报以免膨胀上下文）
    - `Stop`：`{"decision": "continue"|"allow", "reason": ...}`（作为兜底）
 
 本模块复用现有 ShiftBoss 守卫、上下文刷新、自动恢复与简报逻辑，不复制规则本身。
@@ -78,6 +80,13 @@ def _write_json_atomic(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
 
 
@@ -366,6 +375,7 @@ def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
         "brief_rendered": not should_continue,
     }
     _write_json_atomic(_snapshot_file(state_dir), snapshot)
+    _write_text_atomic(state_dir / "shiftboss-last-brief.txt", text + "\n")
     if should_continue:
         reason = str(brief_resp.get("reason") or "收尾前先处理简报「该你处理」项。")
         _record_stop(state_dir, payload, "post_invocation_completed",
@@ -381,16 +391,8 @@ def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
             "terminationBehavior": "force_continue",
         }
     _record_stop(state_dir, payload, "post_invocation_completed",
-                 decision="rendered", stepIndex=step_idx, has_brief=True)
-    return {
-        "injectSteps": [
-            {
-                "systemMessage": {
-                    "systemMessage": text,
-                }
-            }
-        ]
-    }
+                 decision="recorded", stepIndex=step_idx, has_brief=True)
+    return {}
 
 
 def handle_stop(repo: Path, state_dir: Path, payload: dict) -> dict:
