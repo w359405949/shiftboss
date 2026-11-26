@@ -80,6 +80,7 @@ structure Task where
   repair : Option Revision := none
   integrated : Bool := false
   awaitingAck : Bool := false
+  parked : Bool := false
   deriving Repr, DecidableEq
 
 def initialTask : Task := { phase := .queued }
@@ -96,6 +97,7 @@ structure State where
   publicationDep : TaskId → TaskId → Prop
   followupPublicationDep : TaskId → TaskId → Prop := fun _ _ => False
   followupChecked : TaskId → Prop := fun _ => False
+  todoWakeup : TaskId → Prop := fun _ => False
   publication : TaskId → Publication
   red : Bool
   blind : Bool
@@ -126,7 +128,8 @@ def Initial (s : State) : Prop :=
     (s.task t).hasUnmerged = false ∧ (s.task t).sessionOpen = false ∧
     (s.task t).resolution = .unfinished ∧ (s.task t).followup = false ∧
     (s.task t).producerMerged = false ∧ (s.task t).integrated = false ∧
-    (s.task t).awaitingAck = false ∧ (s.task t).process = .inactive) ∧ (∀ a, ¬ s.authority a) ∧
+    (s.task t).awaitingAck = false ∧ (s.task t).process = .inactive ∧
+    (s.task t).parked = false) ∧ (∀ a, ¬ s.authority a) ∧
     (∀ d, s.answer d = .pending)
 
 /-- 只更新指定任务；其他状态维度不变。 -/
@@ -1124,7 +1127,25 @@ def QuickPassed (s : State) (t : TaskId) : Prop :=
 
 能定的写入该条要求；需用户决定的按 2.1 第 7 条登记，其余照常。判断前快速核对执行方给出的证据；耗时复现交脚本或独立核对线，不等它再处理其他事项。
 
+任务核对后转入 `待议`、`待定夺` 或其他阻塞态且本轮不立即续派时，派活方必须立即执行 `shiftboss dispatch <任务书名> --close` 关闭空转终端、释放副本与并发配额（会话 ID 与历史仍保留，后续可按需续接），不得留着空转终端悬空占位。
+
+凡留在在办目录且处于 `待议` 或 `待定夺` 的任务书，必须绑定至少一个结构化唤醒触发源（未决的 `ask` / `need` / `puzzle`、未满足的 `派发前置`，或带明确触发条件且 `--line <任务书名>` 关联本线的 `todo`）；既不需要用户裁定又无明确未来唤醒事件或新证据来源的，不得无限期挂在 `待议`，须在当前边界归档（后续出现新证据再开新任务书并将 `来源` 指回原线）。
+
 -/
+
+/-! @clause 3.5
+PARTIAL / INTEGRATED — 转入待议/阻塞态且本轮不立即续派时，须关闭空转会话并绑定结构化唤醒源
+（未决用户裁定依赖、未满足的派发前置或关联待办）；无唤醒源时不得挂起待议，须在当前边界归档。
+省略具体命令行参数及归档文本格式。
+-/
+def HasWakeupSource (s : State) (t : TaskId) : Prop :=
+  (∃ i d, s.outstanding t i ∧ s.dependsOnAnswer t i d ∧ s.answer d = .pending) ∨
+  (∃ p, s.dispatchDep t p ∧ (s.task p).phase ≠ .archived) ∨
+  s.todoWakeup t
+
+def ParkedNoOpenSession (s : State) : Prop :=
+  ∀ t, s.known t → (s.task t).parked = true →
+    (s.task t).phase = .queued ∧ (s.task t).sessionOpen = false ∧ (s.task t).process = .inactive
 
 /-! @original 3.6
 
@@ -1526,6 +1547,11 @@ def CanMergeProducer (s : State) (a : SessionId) (t : TaskId) : Prop :=
 def CanArchive (s : State) (a : SessionId) (t : TaskId) : Prop :=
   s.known t ∧ rule_3_0_1 s a ∧ rule_2_4_7 (s.task t) ∧ SplitHasSuccessor s t
 
+def CanPark (s : State) (a : SessionId) (t : TaskId) : Prop :=
+  s.known t ∧ rule_3_0_1 s a ∧ (s.task t).phase = .returned ∧
+  (s.task t).hasUnmerged = false ∧ (s.task t).awaitingAck = false ∧
+  HasWakeupSource s t
+
 def CanDeliver (s : State) (a : SessionId) (t : TaskId) (d : Delivery) : Prop :=
   s.known t ∧ CanWriteTaskbook s a t .delivery ∧ (s.task t).phase = .running ∧
   QuickPassed s t ∧ (d = .stopped → CanStop s t)
@@ -1536,7 +1562,7 @@ def merged (s : State) (t : TaskId) (automatic : Bool) : State :=
 
 def archived (s : State) (t : TaskId) (archivedAt : Nat) : State :=
   let closed := updateTask s t { s.task t with
-    phase := .archived, sessionOpen := false, process := .inactive, awaitingAck := false }
+    phase := .archived, sessionOpen := false, process := .inactive, awaitingAck := false, parked := false }
   match (s.task t).repair, (s.task t).integrated with
   | some revision, true => { closed with failures := retireFailure s.failures t revision archivedAt }
   | _, _ => closed
@@ -1548,7 +1574,7 @@ def archived (s : State) (t : TaskId) (archivedAt : Nat) : State :=
 
 @[simp] theorem archived_task (s : State) (t : TaskId) (archivedAt : Nat) :
     (archived s t archivedAt).task t =
-      { s.task t with phase := .archived, sessionOpen := false, process := .inactive, awaitingAck := false } := by
+      { s.task t with phase := .archived, sessionOpen := false, process := .inactive, awaitingAck := false, parked := false } := by
   simp only [archived]
   split <;> exact updateTask_same _ _ _
 
@@ -1565,6 +1591,8 @@ inductive Event where
   | ackAutoMerge (a : SessionId) (t : TaskId) (archivedAt : Nat)
   | mergeProducer (a : SessionId) (t : TaskId)
   | requeue (a : SessionId) (t : TaskId)
+  | park (a : SessionId) (t : TaskId)
+  | unpark (a : SessionId) (t : TaskId)
   | sessionExit (a : SessionId)
   | workerInterrupted (t : TaskId)
   | workerCancelled (t : TaskId)
@@ -1590,7 +1618,8 @@ inductive Step : State → Event → State → Prop where
   | dispatch (s : State) (a : SessionId) (t : TaskId) (h : CanDispatch s a t) :
       Step s (.dispatch a t) (updateTask s t
         { s.task t with
-          phase := .running, sessionOpen := true, process := .running, rounds := (s.task t).rounds + 1 })
+          phase := .running, sessionOpen := true, process := .running, parked := false,
+          rounds := (s.task t).rounds + 1 })
   | deliver (s : State) (a : SessionId) (t : TaskId) (d : Delivery)
       (h : CanDeliver s a t d) :
       Step s (.deliver a t d) (updateTask s t
@@ -1626,6 +1655,12 @@ inductive Step : State → Event → State → Prop where
       (hu : (s.task t).hasUnmerged = false) (h : (s.task t).resolution = .unfinished)
       (hn : (s.task t).awaitingAck = false) :
       Step s (.requeue a t) (updateTask s t { s.task t with phase := .queued })
+  | park (s : State) (a : SessionId) (t : TaskId) (h : CanPark s a t) :
+      Step s (.park a t) (updateTask s t
+        { s.task t with phase := .queued, parked := true, sessionOpen := false, process := .inactive })
+  | unpark (s : State) (a : SessionId) (t : TaskId)
+      (hk : s.known t) (ha : rule_3_0_1 s a) (hp : (s.task t).parked = true) :
+      Step s (.unpark a t) (updateTask s t { s.task t with parked := false })
   | sessionExit (s : State) (a : SessionId) :
       Step s (.sessionExit a) { s with authority := fun b => s.authority b ∧ b ≠ a }
   | workerInterrupted (s : State) (t : TaskId) (known : s.known t)
@@ -1697,6 +1732,8 @@ theorem step_preserves_unique {s s' : State} {e : Event}
   | ackAutoMerge => simpa only [UniqueAuthority, archived_authority] using hu
   | mergeProducer => exact hu
   | requeue => exact hu
+  | park => exact hu
+  | unpark => exact hu
   | sessionExit =>
       intro b c hb hc
       exact hu b c hb.1 hc.1
@@ -1801,7 +1838,7 @@ def cycleActive : State := transferAuthority cycleState 0
 theorem cycle_initial : Initial cycleState := by
   refine ⟨?_, ?_, ?_⟩
   · intro t _
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · intro a h
     exact h
   · intro d
@@ -1836,7 +1873,7 @@ def Goal_followup_has_owner : Prop := ∀ s, Reachable s → FollowupHasOwner s
 /-- 立即进展要求发生本线动作，全局仍可收到用户指令不算本线进展。 -/
 def TaskAction (t : TaskId) : Event → Prop
   | .dispatch _ k | .deliver _ k _ | .review _ k _ | .merge _ k | .archive _ k _ => k = t
-  | .finishItem _ k _ | .mergeProducer _ k | .requeue _ k | .autoMerge k | .ackAutoMerge _ k _ => k = t
+  | .finishItem _ k _ | .mergeProducer _ k | .requeue _ k | .park _ k | .unpark _ k | .autoMerge k | .ackAutoMerge _ k _ => k = t
   | .registerFollowup _ k | .closeFollowup _ k => k = t
   | .createTask _ k _ | .workerInterrupted k | .workerCancelled k | .recover _ k => k = t
   | _ => False
@@ -1942,6 +1979,11 @@ theorem archived_phase_is_permanent {s next : State} {e : Event} {t : TaskId}
     intro equal
     subst k
     cases closed.symm.trans returned
+  | park a k permission =>
+    apply update
+    intro equal
+    subst k
+    cases closed.symm.trans permission.2.2.1
   | archive _ k time _ _ _ | ackAutoMerge _ k time _ _ _ => exact archive k time
   | _ =>
     first
@@ -2053,6 +2095,8 @@ theorem local_progress_false : ¬ Goal_local_progress := by
   | autoMerge _ permission => cases permission.1.2.2.1
   | mergeProducer _ _ permission => cases permission.2.1.2.2.1
   | requeue _ _ _ _ returned _ _ _ => cases returned
+  | park _ _ permission => cases permission.2.2.1
+  | unpark _ _ _ _ parked => cases parked
   | archive _ _ _ permission _ _ | ackAutoMerge _ _ _ permission _ _ => cases permission.2.2.1.1
   | registerFollowup _ _ _ _ need _ => cases need.1
   | closeFollowup _ _ _ _ registered _ _ => cases registered
@@ -2080,7 +2124,7 @@ theorem followup_without_owner_reachable :
     { registered with publication := fun p => if p = 0 then .published else registered.publication p }
   let exited := { published with authority := fun a => published.authority a ∧ a ≠ 0 }
   have hInitial : Initial followupInitial := by
-    exact ⟨fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ h => h, fun _ => rfl⟩
+    exact ⟨fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ h => h, fun _ => rfl⟩
   have hActive : Reachable active := .next (.initial _ hInitial) (.userPrompt _ _ rfl)
   have hDispatch : CanDispatch active 0 0 := by
     refine ⟨rfl, ⟨rfl, rfl⟩, rfl, by change 0 < 20; decide, fun _ h => False.elim h, fun _ h => False.elim h,
@@ -2294,7 +2338,7 @@ theorem handoff_event_fairness_insufficient : ¬ Goal_fair_followup_across_hando
   let s0 := transferAuthority published 0
   let s1 := transferAuthority published 1
   have hInitial : Initial handoffInitial :=
-    ⟨fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ h => h, fun _ => rfl⟩
+    ⟨fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ h => h, fun _ => rfl⟩
   have hDisp0 : handoffInitial.dispatcher 0 := Or.inl rfl
   have hDisp1 : handoffInitial.dispatcher 1 := Or.inr rfl
   have hActive : Reachable active := .next (.initial _ hInitial) (.userPrompt _ _ hDisp0)
@@ -2408,6 +2452,132 @@ theorem role_fair_followup_across_handoffs (state : Nat → State) (event : Nat 
   rw [scheduled] at closes
   exact never ⟨n + 1, by omega, close_step_resolves_followup closes⟩
 
+/-- 任务转入待议挂起时，必须存在结构化唤醒源并关闭空转执行会话。 -/
+theorem park_requires_wakeup_and_closes_session {s next : State} {a : SessionId} {t : TaskId}
+    (h : Step s (.park a t) next) :
+    HasWakeupSource s t ∧ (next.task t).parked = true ∧
+    (next.task t).sessionOpen = false ∧ (next.task t).process = .inactive := by
+  cases h
+  have permission : CanPark s a t := by assumption
+  exact ⟨permission.2.2.2.2.2, by simp, by simp, by simp⟩
+
+/-- 既无未决裁定依赖、无未满足派发前置、又无关联待办的任务不能挂起待议，须补登记或按边界归档。 -/
+theorem no_wakeup_cannot_park {s next : State} {a : SessionId} {t : TaskId}
+    (noWakeup : ¬ HasWakeupSource s t) :
+    ¬ Step s (.park a t) next := by
+  intro h
+  exact noWakeup (park_requires_wakeup_and_closes_session h).1
+
+theorem step_preserves_parked_closed {s next : State} {e : Event}
+    (step : Step s e next) (inv : ParkedNoOpenSession s) : ParkedNoOpenSession next := by
+  have keepSame : ∀ k v,
+      (v.parked = true → v.phase = .queued ∧ v.sessionOpen = false ∧ v.process = .inactive) →
+      ParkedNoOpenSession (updateTask s k v) := by
+    intro k v hv t hk hp
+    by_cases eq : t = k
+    · subst eq
+      simpa only [updateTask_same] using hv (by simpa only [updateTask_same] using hp)
+    · simpa only [updateTask_other _ _ _ _ eq] using
+        inv t hk (by simpa only [updateTask_other _ _ _ _ eq] using hp)
+  have keepField : ∀ k v,
+      (s.known k → (s.task k).parked = true →
+        v.phase = .queued ∧ v.sessionOpen = false ∧ v.process = .inactive) →
+      (v.parked = true → (s.task k).parked = true) →
+      ParkedNoOpenSession (updateTask s k v) := by
+    intro k v hv hpark t hk hp
+    by_cases eq : t = k
+    · subst eq
+      have hp' : v.parked = true := by simpa only [updateTask_same] using hp
+      simpa only [updateTask_same] using hv hk (hpark hp')
+    · simpa only [updateTask_other _ _ _ _ eq] using
+        inv t hk (by simpa only [updateTask_other _ _ _ _ eq] using hp)
+  cases step with
+  | userPrompt | finishItem | userReply | sessionExit | publish | withdraw | verifyResult | pageHealth | observe =>
+    exact inv
+  | createTask a k parent permission =>
+    intro t hk hp
+    by_cases eq : t = k
+    · subst eq
+      simp [updateTask, initialTask] at hp
+    · have hk' : s.known t := hk.elim (fun h => False.elim (eq h)) id
+      simpa [updateTask, eq] using inv t hk' (by simpa [updateTask, eq] using hp)
+  | dispatch _ k _ =>
+    apply keepSame
+    intro hp
+    cases hp
+  | deliver _ k _ permission =>
+    apply keepField
+    · intro hk hpk
+      have hq := (inv k hk hpk).1
+      rw [permission.2.2.1] at hq
+      cases hq
+    · exact id
+  | review _ k _ _ _ hr =>
+    apply keepField
+    · intro hk hpk
+      have hq := (inv k hk hpk).1
+      rw [hr] at hq
+      cases hq
+    · exact id
+  | merge _ k _ | autoMerge k _ =>
+    apply keepField
+    · intro hk hpk
+      exact inv k hk hpk
+    · exact id
+  | mergeProducer _ k _ =>
+    apply keepField
+    · intro hk hpk
+      exact inv k hk hpk
+    · exact id
+  | requeue _ k _ _ hr _ _ _ =>
+    apply keepField
+    · intro hk hpk
+      have hq := (inv k hk hpk).1
+      rw [hr] at hq
+      cases hq
+    · exact id
+  | park _ k _ =>
+    apply keepSame
+    intro _
+    exact ⟨rfl, rfl, rfl⟩
+  | unpark _ k _ _ _ =>
+    apply keepSame
+    intro hp
+    cases hp
+  | workerInterrupted k _ hr _ | workerCancelled k _ hr =>
+    apply keepField
+    · intro hk hpk
+      have hq := (inv k hk hpk).1
+      rw [hr] at hq
+      cases hq
+    · exact id
+  | recover _ k permission =>
+    apply keepField
+    · intro hk hpk
+      have hq := (inv k hk hpk).1
+      rw [permission.2.2.1] at hq
+      cases hq
+    · exact id
+  | archive _ k time _ _ _ | ackAutoMerge _ k time _ _ _ =>
+    unfold archived
+    split <;> (apply keepSame; intro hp; cases hp)
+  | registerFollowup _ k _ _ _ _ | closeFollowup _ k _ _ _ _ _ =>
+    apply keepField
+    · intro hk hpk
+      exact inv k hk hpk
+    · exact id
+
+/-- 可达安全不变量：任何挂起在待议态的任务都不会占用开着的空转执行会话。 -/
+theorem reachable_parked_no_open_session {s : State} (h : Reachable s) :
+    ParkedNoOpenSession s := by
+  induction h with
+  | initial s hi =>
+    intro t hk hp
+    have hfalse := (hi.1 t hk).2.2.2.2.2.2.2.2.2.2
+    rw [hfalse] at hp
+    cases hp
+  | next _ hs ih => exact step_preserves_parked_closed hs ih
+
 #print axioms reachable_unique
 #print axioms red_noninterference
 #print axioms blind_blocks_large_ui
@@ -2429,6 +2599,9 @@ theorem role_fair_followup_across_handoffs (state : Nat → State) (event : Nat 
 #print axioms fair_followup_witness_exists
 #print axioms handoff_event_fairness_insufficient
 #print axioms role_fair_followup_across_handoffs
+#print axioms park_requires_wakeup_and_closes_session
+#print axioms no_wakeup_cannot_park
+#print axioms reachable_parked_no_open_session
 #print axioms recover_requires_interrupted_worker
 #print axioms split_archive_requires_successor
 #print axioms archived_phase_is_permanent
