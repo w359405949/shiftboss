@@ -7,7 +7,7 @@ Antigravity 的 hooks.json 与 Claude Code / Codex 有三处差异：
    - `PreToolUse`：`{"decision": "allow"|"deny", "reason": ...}`
    - `SessionStart`：`{"injectSteps": ...}`
    - `PostInvocation`：`{"injectSteps": [...], "terminationBehavior": ""|"force_continue"}`
-     （通过 `systemMessage.metadata.user_markdown` 直接在 UI 向用户内联渲染简报且不占模型上下文）
+     （通过 `systemMessage.systemMessage` 注入完整简报；不附带 `metadata` 以兼容 Antigravity CLI 1.5.x protojson 解析）
    - `Stop`：`{"decision": "continue"|"allow", "reason": ...}`（作为兜底）
 
 本模块复用现有 ShiftBoss 守卫、上下文刷新、自动恢复与简报逻辑，不复制规则本身。
@@ -125,10 +125,6 @@ def _latest_planner_response(transcript_path: object) -> tuple[int | None, bool 
             has_tools = bool(step.get("tool_calls"))
             return (idx if isinstance(idx, int) else None), has_tools
     return None, None
-
-
-def _format_user_markdown(brief_text: str) -> str:
-    return f"### ShiftBoss 简报\n\n```text\n{brief_text}\n```"
 
 
 def _should_claim(state_dir: Path, session_id: str, payload: dict, owner: str | None) -> bool:
@@ -345,8 +341,7 @@ def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
             "injectSteps": [
                 {
                     "systemMessage": {
-                        "systemMessage": "",
-                        "metadata": {"user_markdown": f"### ShiftBoss 简报失败\n\n{notice}"},
+                        "systemMessage": notice,
                     }
                 }
             ]
@@ -391,8 +386,7 @@ def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
         "injectSteps": [
             {
                 "systemMessage": {
-                    "systemMessage": "",
-                    "metadata": {"user_markdown": _format_user_markdown(text)},
+                    "systemMessage": text,
                 }
             }
         ]

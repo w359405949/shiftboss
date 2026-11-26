@@ -359,8 +359,8 @@ class AgyDispatcherTests(unittest.TestCase):
                     },
                 )
             steps = rendered["injectSteps"]
-            self.assertEqual(steps[0]["systemMessage"]["systemMessage"], "")
-            self.assertIn("【时间】2026-11-26", steps[0]["systemMessage"]["metadata"]["user_markdown"])
+            self.assertNotIn("metadata", steps[0]["systemMessage"])
+            self.assertIn("【时间】2026-11-26", steps[0]["systemMessage"]["systemMessage"])
 
             # Subsequent Stop for the same step does not re-run show_brief
             with mock.patch.object(agy.subprocess, "run") as stop_run:
@@ -425,7 +425,8 @@ class AgyDispatcherTests(unittest.TestCase):
                     },
                 )
                 self.assertNotIn("terminationBehavior", second)
-                self.assertIn("【该你处理】可派 2", second["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"])
+                self.assertNotIn("metadata", second["injectSteps"][0]["systemMessage"])
+                self.assertIn("【该你处理】可派 2", second["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_install_hooks_is_idempotent_and_preserves_other_hooks(self) -> None:
         hooks_path = self.state_dir / "hooks.json"
