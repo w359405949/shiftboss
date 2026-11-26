@@ -659,15 +659,15 @@ class MergedSessionLookup(unittest.TestCase):
                           "historical sessions must not spawn a git lookup each")
             return subprocess.CompletedProcess(args, 0, "main" if args[0] == "symbolic-ref" else "\n".join(refs), "")
         book = unittest.mock.Mock()
-        book.delivery_text.return_value = "执行状态：完成"
+        book.delivery_text.return_value = "执行状态：完成\n| 页面巡检 | 待发布后补 |"
         with (patch.object(merge, "git", side_effect=git) as calls,
               patch.object(dispatch, "load_sessions", return_value=ledger),
               patch("shiftboss.taskbook.Taskbook.find", return_value=book) as find,
-              patch.object(merge, "register_followups") as followups):
+              patch("shiftboss.todo.add") as add_todo):
             merge.close_merged_sessions(target)
         self.assertEqual(calls.call_count, 2)
         self.assertEqual([call.args[1] for call in find.call_args_list], ["match", "local"])
-        self.assertEqual([call.args[0] for call in followups.call_args_list], ["match", "local"])
+        add_todo.assert_not_called()
 
 
 class CheckHelperOwnership(unittest.TestCase):

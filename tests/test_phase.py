@@ -77,11 +77,12 @@ class CurrentPhase(unittest.TestCase):
             self.path.write_text('# 下一阶段\n目标：新目标。\n')
             self.assertNotIn('进度｜', '\n'.join(brief.phase_lines(self.root / 'hub.git')))
 
-    def test_progress_without_time_is_explicit_and_summary_fields_are_bounded(self):
+    def test_progress_without_time_is_explicit_and_summary_fields_are_complete(self):
         self.path.write_text('# 阶段\n进度：' + '估' * 1000 + '\n依据：' + '据' * 1000)
         lines = phase.summary(phase.read(self.control))
         self.assertIn('- 更新于｜未填写（不是实时进度）', lines)
-        self.assertTrue(all(len(line) < 200 for line in lines[:-1]))
+        self.assertIn('- 进度｜' + '估' * 1000, lines)
+        self.assertIn('- 依据｜' + '据' * 1000, lines)
 
     def test_focus_and_immediate_priority_remain_a_short_dispatcher_summary(self):
         self.path.write_text('# 类型集成\n目标：完成严格验收。\n'
@@ -114,11 +115,11 @@ class CurrentPhase(unittest.TestCase):
         self.assertEqual(current.status, 'error')
         self.assertNotIn('outside-private-content', current.text)
 
-    def test_brief_title_and_goal_are_bounded(self):
+    def test_brief_title_and_goal_are_complete(self):
         self.path.write_text('# ' + '长' * 1000 + '\n目标：' + '多' * 1000)
         lines = phase.summary(phase.read(self.control))
-        self.assertLess(len(lines[0]), 200)
-        self.assertLess(len(lines[1]), 200)
+        self.assertEqual(lines[0], '【当前阶段】' + '长' * 1000)
+        self.assertEqual(lines[1], '- 目标｜' + '多' * 1000)
         self.assertEqual(phase.read(self.control).text, self.path.read_text())
 
     def test_dispatcher_phase_helper_does_not_require_resident_restart(self):

@@ -38,7 +38,6 @@ def _parse_config(path: Path, contents: bytes) -> dict:
 load.cache_clear = _parse_config.cache_clear
 
 
-
 def _get(section: str, key: str, default, root: Path | None = None):
     value = load(root).get(section, {}).get(key, default)
     return value
@@ -266,7 +265,7 @@ def default_control_dir(bare: Path) -> Path:
 
 
 def control_dir(bare: Path, root: Path | None = None) -> Path:
-    """仅派活方读写的控制目录（私有文档、台账、门铃、验证报告）；缺省为副本目录下的 `control/`。"""
+    """控制目录（私有文档、台账、门铃、报告及乙方共用的 codex-home/）；缺省为副本目录下的 `control/`。"""
     value = _get("project", "control_dir", None, root)
     if value:
         path = (root or project_root()) / value

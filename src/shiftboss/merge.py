@@ -846,7 +846,6 @@ def close_merged_sessions(target: str) -> None:
             signal = execution_status(book.delivery_text() if book else "") or "未标"
             print(f"{name}：已合入，执行状态「{signal}」，会话未动。"
                   f"完成或拆分后用 `shiftboss.merge --done {name}` 收摊归档；否则续派。", flush=True)
-            register_followups(name, book.delivery_text() if book else "")
 
 
 def pending_lines(delivery: str) -> list[str]:
@@ -855,48 +854,6 @@ def pending_lines(delivery: str) -> list[str]:
             if ("待议" in line or "待定夺" in line or "PENDING" in line)
             and not re.search(r"(无|没有)[^|。；]{0,12}(待议|待定夺)|(待议|待定夺)[^|]*(均为|为|[:：])\s*无", line)
             and re.match(r"\s*(\||\d+[.、])", line)]
-
-
-def publish_later_lines(delivery: str) -> list[str]:
-    """交回中真正记为「待发布后补」的行：标题行、否定句（「无待发布后补」「未将……记作待发布后补」）
-    与其余格为空或「无」的表格行（`| 待发布后补 | 无 |`）不算。"""
-    lines = []
-    for line in delivery.splitlines():
-        if "待发布后补" not in line or line.lstrip().startswith("#"):
-            continue
-        if re.search(r"(无|未|不|没有)[^，。；|]{0,12}「?待发布后补", line):
-            continue
-        cells = [cell.strip().rstrip("。.") for cell in line.strip().strip("|").split("|")]
-        if line.lstrip().startswith("|") and all(cell in ("", "无", "—", "-", "待发布后补") for cell in cells):
-            continue
-        lines.append(line)
-    return lines
-
-
-def register_followups(name: str, delivery: str) -> None:
-    """交回里写「待发布后补」的项，登记为以本次合并提交发布为条件的待办：合入后没人追就会丢。
-
-    每条线只留一条待办：同一交回的多处「待发布后补」逐条登记会把简报刷满；再次合入时以新的合并提交替换旧的。
-    """
-    from shiftboss import todo
-    from shiftboss.verify import origin
-    merged = git("rev-parse", "HEAD").stdout.strip()
-    remote = origin(REPO)
-    labels = []
-    for line in publish_later_lines(delivery):
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        label = cells[0] if len(cells) > 1 else line.strip()[:20]
-        if label not in labels:
-            labels.append(label)
-    if not labels:
-        return
-    prefix = f"补核 {name}："
-    for item in todo.load(remote):
-        if item["text"].startswith(prefix):
-            todo.done(remote, item["id"])
-    text = f"{prefix}交回中 {len(labels)} 处「待发布后补」（{'、'.join(labels)}），发布后按交回补测"[:200]
-    ident = todo.add(remote, text, f"publish:{merged}")
-    print(f"  登记待补核 {ident}：{text}", flush=True)
 
 
 def finish_line(name: str, superseded_by: str | None = None, unmerged: bool = False) -> None:

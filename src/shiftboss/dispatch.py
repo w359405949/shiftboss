@@ -22,7 +22,7 @@
 2026-09-01 有一轮报「计数保持 1985」——以它自己分支的起点看没错，可 `main` 已经
 到 1992。所以 **`-m` 里的基准数字必须现算后写进去**，不能指望它记得对。
 
-**模型不指定**，用 `~/.codex/config.toml` 里的默认值；要换模型改那份配置，
+**模型不指定**，Codex 用控制目录 `codex-home/config.toml` 里的默认值（初始化时取用户模型配置）；要换模型改那份配置，
 不要在这里加 `-m`——写在这里的会静默盖掉配置，两边不一致时很难发现。
 
 **权限全开**：`-s danger-full-access -a never`。`-a never` 不能省——`exec` 子命令
@@ -1387,8 +1387,7 @@ def _main(argv: list[str] | None = None) -> int:
             print("\n⚠ 门铃当前没人听，这一轮的推送不会叫醒你。重挂：")
             from shiftboss.doorbell import REARM_COMMAND
             print(f"  {REARM_COMMAND}")
-            print("  **单独起一条后台命令**，别折进带 `&` 或重定向的复合命令——"
-                  "那样起的进程不受跟踪，退出时叫不醒人。")
+            print("  Codex 甲方用 --detach 持续监听并定向通知；其他宿主单独起后台命令。")
     except Exception:
         pass
     # 分支切没切不在这里判：判据是它推上来的那条分支，收件箱从 refs 现算。

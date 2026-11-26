@@ -92,5 +92,5 @@ class PageFollowups(unittest.TestCase):
             write_state(patrol.state_dir(self.remote) / 'state.json',
                         {'red': {self.route: self.red, '/?view=other': self.red}})
             lines = patrol.page_lines(self.remote)
-        self.assertTrue(any('页面红无主或修复无效 1 组' in line
+        self.assertTrue(any('页面红无主 1 组' in line
                             for line in actionable([], [], [], [], [], [], lines)))

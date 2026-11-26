@@ -675,7 +675,7 @@ class Verifier:
             self.index['last_consistent']=report['generated_commit']
         if not unique: self.index['last_green']=self.index['last']
         self.index.pop('active',None);self.index.pop('error',None);self.save()
-        ring(self.remote,f"{sha} red={len(unique)} delta={report['delta']}; run shiftboss.inbox list")
+        ring(self.remote,f"{sha} red={len(unique)} delta={report['delta']}")
         print(f"验证 {sha[:12]}：红 {len(unique)}，{report['seconds']:.3f}s；{report['publication']}",flush=True)
         return report
 
@@ -769,7 +769,7 @@ class Verifier:
                 elif once: break
                 time.sleep(interval)
         except Exception as exc:
-            self.index['error']=str(exc);self.save();ring(self.remote,'worker failed; run shiftboss.inbox list')
+            self.index['error']=str(exc);self.save();ring(self.remote,'worker failed')
             raise
         finally:
             lock.unlink(missing_ok=True)

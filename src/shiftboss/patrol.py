@@ -224,7 +224,7 @@ class Patrol:
                              "skipped": skipped}
             self.save()
             if red and not previous_first:
-                ring(self.remote, f"patrol periodic red {name} @ {sha[:12]}; run shiftboss patrol status")
+                ring(self.remote, f"patrol periodic red {name} @ {sha[:12]}")
 
     def routes(self, command: list[str], base: str | None = None, head: str | None = None) -> list[str]:
         """全部页面；给出 `base`／`head` 时去掉 `--all`，按本批范围只列改到的页面（项目的清单命令据环境变量选页）。"""
@@ -301,7 +301,7 @@ class Patrol:
         self.save()
         # 按原因认领规则命中的新红已有负责线，不敲门铃。
         if not known and not rule_taskbook(self.remote, reasons):
-            ring(self.remote, f"patrol red {route}; run shiftboss patrol status")
+            ring(self.remote, f"patrol red {route}")
 
     def publication_lag(self) -> bool:
         """发布落后：已合入 main 的产品改动迟迟未发布。页面读已发布的派生物，此时整遍只会重报已修的红，
@@ -380,7 +380,7 @@ class Patrol:
                     self.state["finished"] = now(); self.save()
         except Exception as exc:
             self.state["error"] = str(exc); self.save()
-            ring(self.remote, "patrol failed; run shiftboss patrol status")
+            ring(self.remote, "patrol failed")
             raise
         finally:
             lock.unlink(missing_ok=True)
@@ -432,7 +432,6 @@ def perf_path(remote: Path) -> Path:
 
 
 PERF_HISTORY = 5   # 每页取最近几次通过的耗时算中位数
-PERF_SHOWN = 3   # 状态摘要列出最慢的几页
 
 
 def perf_rows(remote: Path) -> list[dict]:
@@ -467,16 +466,30 @@ def perf_lines(remote: Path, limit: int | None = None) -> list[str]:
 
 def owner(remote: Path, taskbook: str) -> dict | None:
     """main 上该任务书的归属状态：在办，或已归档及其合并提交；main 上没有返回 None。"""
-    from shiftboss.taskbook import from_ref
+    from shiftboss.taskbook import META, PLANS_DIR, from_ref
+    path = ""
+
     def _read(rel):
+        nonlocal path
         out = git(remote, "show", f"refs/heads/main:{rel}", check=False)
+        if out.returncode == 0 and rel in (f"{PLANS_DIR}/archive/{taskbook}/{META}",
+                                          f"{PLANS_DIR}/archive/{taskbook}.md"):
+            path = rel
         return "" if out.returncode else out.stdout
+
     meta, _body = from_ref(_read, taskbook)
     if meta is None:
         return None
     status = str(meta.get("调度状态") or "")
     merged = re.search(r"合并 ([0-9a-f]{7,40})", status) if status.startswith("已归档") else None
-    return {"archived": status.startswith("已归档"), "merge": merged.group(1) if merged else None}
+    scopes = meta.get("写入范围") or []
+    readonly_sweep = (meta.get("子类型") == "sweep" and meta.get("类别") == "核对"
+                      and isinstance(scopes, list) and bool(scopes)
+                      and all(isinstance(scope, str) and ".." not in scope.split("/")
+                              and scope.startswith(f"{PLANS_DIR}/{taskbook}/") for scope in scopes))
+    return {"archived": status.startswith("已归档"), "merge": merged.group(1) if merged else None,
+            "archive_path": path, "branch": meta.get("分支"),
+            "diagnostic": meta.get("子类型") == "triage" or readonly_sweep}
 
 
 def claim(remote: Path, route: str, taskbook: str) -> None:
@@ -527,7 +540,7 @@ def claim_rules(remote: Path) -> dict[str, dict]:
 
 def rule_taskbook(remote: Path, reasons: list[str], first: str | None = None, *, _reads=None) -> str:
     """失败原因只有一种种类、且规则键等于该种类或出现在某条原因原文里时返回负责线。
-    归档线在首见之后合并的先认（这红已修，照常走待发布／待复扫／修复无效），否则取在办线；同类内按键长从长到短。
+    优先取在办线。没有在办线时，归档线在首见之后合并的仍用于识别旧红；同类内按键长从长到短。
     不给 `first` 即只问规则是否仍在生效。"""
     kinds = {reason.split(":", 1)[0].strip() for reason in reasons}
     if len(kinds) != 1:
@@ -538,6 +551,10 @@ def rule_taskbook(remote: Path, reasons: list[str], first: str | None = None, *,
     candidates = [rule["taskbook"] for key in keys for rule in [rules[key], *rules[key].get("previous", [])]]
     infos = {taskbook: read(('owner', taskbook), lambda name=taskbook: owner(remote, name))
              for taskbook in candidates}
+    active = next((taskbook for taskbook in candidates
+                   if infos[taskbook] and not infos[taskbook]["archived"]), "")
+    if active:
+        return active
     if first is not None:
         for taskbook in candidates:
             info = infos[taskbook]
@@ -547,7 +564,7 @@ def rule_taskbook(remote: Path, reasons: list[str], first: str | None = None, *,
                              lambda: git(remote, "show", "-s", "--format=%cI", info["merge"], check=False).stdout.strip())
             if merged_at and first < merged_at[:19]:
                 return taskbook
-    return next((taskbook for taskbook in candidates if infos[taskbook] and not infos[taskbook]["archived"]), "")
+    return ""
 
 
 def claim_reason(remote: Path, reason: str, taskbook: str) -> None:
@@ -570,7 +587,7 @@ def claim_reason(remote: Path, reason: str, taskbook: str) -> None:
 
 
 def red_state(remote: Path, item: dict, claimed: dict | None, *, route: str | None = None, _reads=None) -> tuple[str, str]:
-    """→ (状态词, 负责线)。只有「无人负责」与「修复无效」要开线；「待发布」等常驻验证发布。"""
+    """→ (状态词, 负责线)。修复归档后只在原始记录保留旧红。"""
     read = _reads or (lambda _key, load: load())
     if not claimed or claimed.get("first") != item["first"]:
         taskbook = rule_taskbook(remote, item.get("reasons") or reason_lines(item["log"]), item["first"], _reads=read)
@@ -578,29 +595,27 @@ def red_state(remote: Path, item: dict, claimed: dict | None, *, route: str | No
             return "无人负责", ""
         claimed = {"taskbook": taskbook, "first": item["first"]}
     taskbook = claimed["taskbook"]
+    info = read(('owner', taskbook), lambda: owner(remote, taskbook))
+    archived_repair = (info and info["archived"] and info["merge"]
+                       and info.get("archive_path") and not info.get("diagnostic"))
+    if archived_repair:
+        from shiftboss.failure_queue import reported_after_repair
+        stamp = item.get("last")
+        observed = datetime.fromisoformat(stamp).timestamp() if stamp else 0
+        if not reported_after_repair(remote, info, item["commit"], observed, read):
+            return "修复已归档", taskbook
     from shiftboss import page_followups
     reviewed = read('reviewed', lambda: read_state(page_followups.store(remote)) or {})
     if route is not None and page_followups.matches(reviewed.get(route), item):
         return "已审，待新证据", taskbook
-    info = read(('owner', taskbook), lambda: owner(remote, taskbook))
+    if archived_repair:
+        next_owner = rule_taskbook(remote, item.get("reasons") or reason_lines(item["log"]), _reads=read)
+        return ("已认领", next_owner) if next_owner else ("无人负责", "")
     if info is None:
         return "任务书缺失", taskbook
     if not info["archived"]:
-        return "在修", taskbook
-    if not info["merge"]:
-        return "已归档", taskbook
-    def ancestor(older, newer):
-        return read(('ancestor', older, newer),
-                    lambda: git(remote, "merge-base", "--is-ancestor", older, newer, check=False).returncode == 0)
-    scanned = ancestor(info["merge"], item["commit"])
-    if not scanned:
-        return "待复扫", taskbook
-    # 页面读取已发布的派生物：修复已在所扫提交里、但最近一次发布还不含它时，修复尚未生效，不算无效；
-    # 发布已含修复、但所扫提交早于这次发布时，等下一遍复扫。
-    published = read('published', lambda: (verify.index_of(remote) or {}).get("last_consistent"))
-    if not published or not ancestor(info["merge"], published):
-        return "待发布", taskbook
-    return ("修复无效" if ancestor(published, item["commit"]) else "待复扫"), taskbook
+        return "已认领", taskbook
+    return ("已分诊，未修复", taskbook) if info.get("diagnostic") else ("无人负责", "")
 
 
 def page_lines(remote: Path, detail: bool = False) -> list[str]:
@@ -618,21 +633,24 @@ def page_lines(remote: Path, detail: bool = False) -> list[str]:
     claims = read_state(directory / "claims.json") or {}
     groups: dict[tuple[str, str], list[str]] = {}
     reds = sorted(state.get("red", {}).items(), key=lambda pair: pair[1]["first"])
-    # Reuse identical reads only within this render; the next summary reads
-    # fresh ownership/publication. Keep every route and the original verdicts.
+    # Cache only within this render. Detail still includes original results.
     reads = {}
     def read(key, load):
         if key not in reads:
             reads[key] = load()
         return reads[key]
+    verdicts = {}
     for route, item in reds:
-        groups.setdefault(red_state(remote, item, claims.get(route), route=route, _reads=read), []).append(route)
+        word, taskbook = red_state(remote, item, claims.get(route), route=route, _reads=read)
+        verdicts[route] = word
+        if word != "修复已归档":
+            groups.setdefault((word, taskbook), []).append(route)
     for (word, taskbook), routes in groups.items():
         names = [route.removeprefix("/?view=") for route in routes]
         lines.append(f"- 页面红 {len(routes)}｜{word}" + (f"｜{taskbook}" if taskbook else "") + "｜" + "、".join(names))
     if detail:
         for route, item in reds:
-            lines.append(f"  {route}｜首见 {item['first'][5:16].replace('T', ' ')}｜{item['log']}")
+            lines.append(f"  {route}｜{verdicts[route]}｜首见 {item['first'][5:16].replace('T', ' ')}｜{item['log']}")
     return lines
 
 
@@ -654,8 +672,8 @@ def periodic_lines(remote: Path) -> list[str]:
 
 
 def slowest_lines(remote: Path) -> list[str]:
-    slowest = perf_lines(remote, PERF_SHOWN)
-    return [f"- 最慢 {len(slowest)} 页（全部见 `shiftboss patrol perf`）", *("  " + line.removeprefix("- ") for line in slowest)] if slowest else []
+    slowest = perf_lines(remote, 3)
+    return [f"- 最慢 {len(slowest)} 页（按中位耗时降序）", *("  " + line.removeprefix("- ") for line in slowest)] if slowest else []
 
 
 def status_lines(remote: Path, detail: bool = False) -> list[str]:

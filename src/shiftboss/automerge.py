@@ -1,10 +1,11 @@
 """自动合入：满足条件的交回由常驻巡检在独立副本里合并、推送，派活方复核后归档。
 
 适用的子类型由项目在 `shiftboss.toml` 的 `[automerge] subtypes` 登记（不登记即不启用）。条件：
-交回执行状态「完成」、无待议、无「待发布后补」、非性能类、破坏性为「否」、未改到 `[automerge] review_paths`
+交回执行状态「完成」、无待议、非性能类、破坏性为「否」、未改到 `[automerge] review_paths`
 登记的路径（全站共用层等须派活方按影响面核对的位置）与检查本身（检查脚本、测试或基线）；合并本身仍走 `shiftboss merge`
 （快速检查、写入范围、合入前置照常拦）。拒合的记下原因、同一提交不再重试，留给派活方。
-自动合入后保留在办任务书、执行方与原件；派活方核对后 `--ack` 关闭会话、归档清理并推送，再登记复核。
+自动合入后保留在办任务书、执行方与原件；派活方核对后 `--ack` 关闭会话、归档清理并推送。
+交回的「待发布后补」由常驻按原计划执行，实际合入前置仍以任务书为准。
 
 用法：
     shiftboss automerge --list          # 已自动合入、待复核的线
@@ -63,7 +64,7 @@ def push(workspace: Path) -> None:
 
 def candidates(workspace: Path, allowed: list[str]):
     """→ (任务书名, 分支顶端提交)。条件见模块说明。"""
-    from shiftboss.merge import check_hits, pending_lines, publish_later_lines
+    from shiftboss.merge import check_hits, pending_lines
     from shiftboss.taskbook import Taskbook, category_of, execution_status
     for book in Taskbook.iter_active(workspace):
         meta = book.meta()
@@ -80,7 +81,7 @@ def candidates(workspace: Path, allowed: list[str]):
         if any(path == p or (p.endswith("/") and path.startswith(p)) for path in changed for p in reviewed) or check_hits(changed):
             continue
         delivery = git(workspace, "show", f"{tip}:{book.path.relative_to(workspace)}/delivery.md", check=False).stdout
-        if execution_status(delivery) != "完成" or pending_lines(delivery) or publish_later_lines(delivery):
+        if execution_status(delivery) != "完成" or pending_lines(delivery):
             continue
         yield book.name, tip
 
@@ -120,12 +121,12 @@ def run(remote: Path, workspace: Path, ring) -> None:
             git(workspace, "merge", "--abort", check=False)
             git(workspace, "reset", "--quiet", "--hard", "origin/main")
             record(remote, "refused", name, {"tip": tip, "at": time.time(), "reason": (merged.stdout + merged.stderr)[-600:]})
-            ring(remote, f"automerge refused {name} @ {tip[:12]}; run shiftboss automerge --list")
+            ring(remote, f"automerge refused {name} @ {tip[:12]}")
             continue
         push(workspace)
         record(remote, "merged", name, {"tip": tip, "at": time.time(), "acked": False})
         record(remote, "refused", name, None)
-        ring(remote, f"automerged {name} @ {tip[:12]}; review its delivery, then shiftboss automerge --ack {name}")
+        ring(remote, f"automerged {name} @ {tip[:12]}")
 
 
 def record(remote: Path, section: str, name: str, value: dict | None) -> None:

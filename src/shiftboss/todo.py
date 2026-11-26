@@ -13,6 +13,8 @@
 
 用法：
     shiftboss todo add "要做的事" [--when publish:abc123] [--line 任务书名,另一任务书名]
+    shiftboss todo wait <编号> --on 页面巡检 --reason "等哪条原路由的正式结果"
+    shiftboss todo ready <编号>    缺少的结果已到，恢复到原触发条件判定
     shiftboss todo done <编号>
     shiftboss todo list
 """
@@ -46,7 +48,15 @@ def save(remote: Path, items: list[dict], last: int | None = None) -> None:
     write_state(store(remote), {"items": items, "last": max([previous, last or 0, *numbers])})
 
 
-def add(remote: Path, text: str, when: str | None = None, line: str | None = None) -> str:
+def wait_details(source: str, reason: str) -> dict[str, str]:
+    source, reason = source.strip(), reason.strip()
+    if not source or not reason or any(separator in source + reason for separator in ("｜", "\n", "\r")):
+        raise ValueError("等待来源和理由须为非空单行，不能含分隔符 ｜")
+    return {"source": source, "reason": reason}
+
+
+def add(remote: Path, text: str, when: str | None = None, line: str | None = None,
+        waiting: tuple[str, str] | None = None) -> str:
     if when and (match := re.fullmatch(r"after:(\d+)([mh])", when)):
         when = f"at:{int(time.time()) + int(match[1]) * (60 if match[2] == 'm' else 3600)}"
     elif when and not re.fullmatch(r"(publish|archived|answered):\S+|(load|cpu):\d+(\.\d+)?", when):
@@ -64,6 +74,8 @@ def add(remote: Path, text: str, when: str | None = None, line: str | None = Non
     item = {"id": f"T{number}", "text": text, "when": when, "created": time.time(), "notified": False}
     if line:
         item["line"] = ",".join(dict.fromkeys(name.strip() for name in line.split(",") if name.strip()))
+    if waiting is not None:
+        item["waiting"] = wait_details(*waiting)
     items.append(item)
     save(remote, items, number)
     return item["id"]
@@ -75,6 +87,21 @@ def done(remote: Path, ident: str) -> None:
     if len(kept) == len(items):
         raise ValueError(f"没有待办 {ident}")
     save(remote, kept)
+
+
+def set_waits(remote: Path, waits: dict[str, tuple[str, str] | None]) -> None:
+    """登记已知的证据缺口。保留原触发条件、通知状态和验收正文。"""
+    items = load(remote)
+    by_id = {item["id"]: item for item in items}
+    unknown = waits.keys() - by_id.keys()
+    if unknown:
+        raise ValueError(f"没有待办 {'、'.join(sorted(unknown))}")
+    for ident, waiting in waits.items():
+        if waiting is None:
+            by_id[ident].pop("waiting", None)
+            continue
+        by_id[ident]["waiting"] = wait_details(*waiting)
+    save(remote, items)
 
 
 def _git(remote: Path, *args: str) -> subprocess.CompletedProcess:
@@ -128,22 +155,24 @@ def condition(remote: Path, repo: Path, when: str | None) -> tuple[bool, str]:
     return False, f"条件不认识：{when}"
 
 
-def line_waits(repo: Path, remote: Path, name: str) -> list[str]:
-    """关联到该线的提醒；一项可关联多线，不阻止核对新交回。"""
-    waits = []
-    for item in load(remote):
-        if name in (item.get("line") or "").split(","):
-            ok, wait = condition(remote, repo, item.get("when"))
-            if not ok:
-                waits.append(f"{item['id']} {wait}")
-    return waits
-
-
 def summary_lines(repo: Path, remote: Path) -> list[str]:
     lines = []
+    sources = {"publish": "发布", "archived": "任务归档", "at": "时间",
+               "load": "负载", "cpu": "主机状态", "answered": "用户答复"}
     for item in load(remote):
-        ok, wait = condition(remote, repo, item.get("when"))
-        lines.append(f"- {item['id']}｜{'可做' if ok else wait}｜{item['text']}")
+        when = item.get("when")
+        ok, wait = condition(remote, repo, when)
+        waiting = item.get("waiting")
+        if not ok:
+            source = sources.get(when.partition(":")[0], "触发条件")
+            status = f"阻塞·{source}｜{wait}"
+            if waiting:
+                status += f"；{waiting['reason']}"
+        elif waiting:
+            status = f"阻塞·{waiting['source']}｜{waiting['reason']}"
+        else:
+            status = "就绪"
+        lines.append(f"- {item['id']}｜{status}｜{item['text']}")
     return lines
 
 
@@ -161,10 +190,12 @@ def ripe(repo: Path, remote: Path) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["add", "done", "list"])
-    parser.add_argument("value", nargs="?", help="add：要做的事；done：编号")
+    parser.add_argument("command", choices=["add", "done", "list", "wait", "ready"])
+    parser.add_argument("value", nargs="?", help="add：要做的事；wait / ready / done：编号")
     parser.add_argument("--when", help="触发条件，见上")
     parser.add_argument("--line", help="关联的任务书名，多个用逗号分隔；提醒未到期不阻止核对新交回")
+    parser.add_argument("--on", help="add / wait：等待的结果来源，如页面巡检或工具闸")
+    parser.add_argument("--reason", help="add / wait：仍缺哪一项结果")
     args = parser.parse_args(argv)
     from shiftboss.verify import origin
     repo = project_root()
@@ -172,12 +203,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "add":
         if not args.value:
             parser.error("add 需要要做的事")
-        print(f"已登记 {add(remote, args.value, args.when, args.line)}")
+        if bool(args.on) != bool(args.reason):
+            parser.error("--on 和 --reason 须一起提供")
+        waiting = (args.on, args.reason) if args.on else None
+        print(f"已登记 {add(remote, args.value, args.when, args.line, waiting)}")
     elif args.command == "done":
         if not args.value:
             parser.error("done 需要编号")
         done(remote, args.value)
         print(f"已完成 {args.value}")
+    elif args.command in ("wait", "ready"):
+        if not args.value:
+            parser.error(f"{args.command} 需要编号")
+        if args.command == "wait" and not (args.on and args.reason):
+            parser.error("wait 需要 --on 和 --reason")
+        set_waits(remote, {args.value: (args.on, args.reason) if args.command == "wait" else None})
+        print(f"{args.value} 已{'登记阻塞' if args.command == 'wait' else '解除结果等待'}")
     else:
         print("\n".join(summary_lines(repo, remote)) or "没有待办")
     return 0

@@ -71,21 +71,18 @@ def summary(current: Phase) -> list[str]:
                      for line in lines for separator in ("：", ":")
                      if line.startswith(name + separator)), "")
 
-    def short(value: str) -> str:
-        return value if len(value) <= 160 else value[:159] + "…"
-
-    result = [f"【当前阶段】{short(title)}"]
+    result = [f"【当前阶段】{title}"]
     if focus := field("重心"):
-        result.append(f"- 重心｜{short(focus)}")
+        result.append(f"- 重心｜{focus}")
     elif goal := field("目标"):
-        result.append(f"- 目标｜{short(goal)}")
+        result.append(f"- 目标｜{goal}")
     if priority := field("当务之急"):
-        result.append(f"- 当务之急｜{short(priority)}")
+        result.append(f"- 当务之急｜{priority}")
     if progress := field("进度"):
-        result.append(f"- 进度｜{short(progress)}")
-        result.append(f"- 更新于｜{short(field('更新时间') or '未填写（不是实时进度）')}")
+        result.append(f"- 进度｜{progress}")
+        result.append(f"- 更新于｜{field('更新时间') or '未填写（不是实时进度）'}")
         if basis := field("依据"):
-            result.append(f"- 依据｜{short(basis)}")
+            result.append(f"- 依据｜{basis}")
     if table := progress_table(current.text):
         if not progress:
             result.append(f"- 更新于｜{field('更新时间') or '未填写（不是实时进度）'}")

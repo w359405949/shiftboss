@@ -27,7 +27,7 @@ class ShutdownSummary(unittest.TestCase):
         self.assertTrue(self.actions(stale=['工具闸没带 --publish']))
 
     def test_other_actions_remain_visible_during_shutdown(self):
-        rows = brief.actionable(['review'], [], [], ['- T1｜可做｜next'], [], [], [],
+        rows = brief.actionable(['review'], [], [], ['- T1｜就绪｜next'], [], [], [],
                                 stale=['工具闸'], draining=['工具闸'])
         self.assertEqual(rows, ['待核对 1', '待办 T1'])
 

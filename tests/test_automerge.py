@@ -11,6 +11,20 @@ from shiftboss import automerge, state
 from shiftboss.merge import AUTOMERGE_ENV
 
 
+class BackgroundVerificationNote(unittest.TestCase):
+    def test_ordinary_patrol_note_keeps_completed_repair_eligible(self):
+        repo = Path("/project")
+        book = SimpleNamespace(name="repair", path=repo / "shiftboss/plans/repair",
+                               meta=lambda: {"子类型": "repair", "破坏性": "否"})
+        outputs = [SimpleNamespace(stdout="branch-tip"), SimpleNamespace(returncode=1),
+                   SimpleNamespace(stdout="src/fix.js"),
+                   SimpleNamespace(stdout="执行状态：完成\n| 页面巡检 | 待发布后补 |")]
+        with (patch("shiftboss.taskbook.Taskbook.iter_active", return_value=[book]),
+              patch.object(automerge, "git", side_effect=outputs),
+              patch.object(automerge, "review_paths", return_value=[])):
+            self.assertEqual(list(automerge.candidates(repo, ["repair"])), [("repair", "branch-tip")])
+
+
 class BackgroundMergeIdentity(unittest.TestCase):
     def test_merge_and_archive_do_not_inherit_stale_dispatcher_identity(self):
         with tempfile.TemporaryDirectory() as temp:

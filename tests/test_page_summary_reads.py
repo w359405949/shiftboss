@@ -1,5 +1,4 @@
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,23 +16,21 @@ class PageSummaryReads(unittest.TestCase):
         def read(path):
             return state if path.name == 'state.json' else claims if path.name == 'claims.json' else {}
         with (patch.object(patrol, 'state_dir', return_value=Path('/pages')),
+              patch('shiftboss.config.control_dir', return_value=Path('/control')),
               patch('shiftboss.page_followups.store', return_value=Path('/pages/reviewed.json')),
               patch.object(patrol, 'read_state', side_effect=read),
               patch.object(patrol, 'lane_pid', return_value=False),
-              patch.object(patrol, 'owner', return_value={'archived': True, 'merge': 'fixed'}) as owner,
-              patch.object(patrol, 'git', return_value=SimpleNamespace(returncode=0)) as git,
-              patch.object(patrol.verify, 'index_of', return_value={'last_consistent': 'published'}) as index):
+              patch.object(patrol, 'owner', return_value={'archived': True, 'merge': 'fixed',
+                                                         'archive_path': 'archive/meta.json'}) as owner,
+              patch.object(patrol.verify, 'index_of') as index):
             first = patrol.page_lines(remote)
             self.assertEqual(owner.call_count, 3)
-            self.assertEqual(git.call_count, 3)
-            self.assertEqual(index.call_count, 1)
-            self.assertEqual(len([line for line in first if line.startswith('- 页面红 ')]), 3)
-            for i in range(205):
-                self.assertIn(f'route-{i}', '\n'.join(first))
+            index.assert_not_called()
+            self.assertEqual(len(first), 1)
             owner.return_value = {'archived': False, 'merge': None}
             second = patrol.page_lines(remote)
             self.assertEqual(owner.call_count, 6)
-            self.assertTrue(all('｜在修｜' in line for line in second[1:]))
+            self.assertTrue(all('｜已认领｜' in line for line in second[1:]))
 
     def test_unowned_routes_are_all_kept_and_not_cached_across_calls(self):
         state = {'red': {'/?view=one': {'first': 'first', 'reasons': ['layout: bad'], 'log': 'unused'}}}
