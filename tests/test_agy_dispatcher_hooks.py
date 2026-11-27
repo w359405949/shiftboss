@@ -91,8 +91,10 @@ class AgyDispatcherTests(unittest.TestCase):
 
     def test_pre_invocation_claims_owner_and_does_not_steal_on_stale_wakeup(self) -> None:
         p1, p2, p3 = self._patch_control()
-        with p1, p2, p3, mock.patch.object(auto_recover, "launch") as launch_mock:
-            # 1. Session A receives user prompt -> claims authority
+        with p1, p2, p3, \
+             mock.patch.object(auto_recover, "launch") as launch_mock, \
+             mock.patch("shiftboss.hooks.context_refresh.build", return_value=("CTX", {"documents": [], "omitted": [], "errors": []})):
+            # 1. Session A receives user prompt -> claims authority and injects fresh context on first claim
             resp = agy.handle_pre_invocation(
                 self.repo,
                 self.state_dir,
@@ -104,16 +106,31 @@ class AgyDispatcherTests(unittest.TestCase):
                     "initialNumSteps": 1,
                 },
             )
-            self.assertEqual(resp, {})
+            self.assertEqual(resp, {"injectSteps": [{"systemMessage": {"systemMessage": "CTX"}}]})
             self.assertEqual(
                 state.read_state(self.control / state.DISPATCHER_NAME)["session"],
                 "agy-A",
             )
+            self.assertEqual(state.read_state(self.control / "context-refresh.json")["event"], "PreInvocation")
             launch_mock.assert_called_once()
             self.assertEqual(launch_mock.call_args.kwargs["session_env"], agy.SESSION_ENV)
 
-            # 2. Session B receives a user prompt -> takes over authority
-            agy.handle_pre_invocation(
+            # 1b. Same owner subsequent turn returns {} without re-injecting full context
+            follow = agy.handle_pre_invocation(
+                self.repo,
+                self.state_dir,
+                {
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "agy-A",
+                    "cwd": str(self.root),
+                    "lastUserInput": "继续",
+                    "initialNumSteps": 5,
+                },
+            )
+            self.assertEqual(follow, {})
+
+            # 2. Session B receives a user prompt -> takes over authority and gets fresh context
+            takeover = agy.handle_pre_invocation(
                 self.repo,
                 self.state_dir,
                 {
@@ -124,23 +141,25 @@ class AgyDispatcherTests(unittest.TestCase):
                     "initialNumSteps": 1,
                 },
             )
+            self.assertEqual(takeover, {"injectSteps": [{"systemMessage": {"systemMessage": "CTX"}}]})
             self.assertEqual(
                 state.read_state(self.control / state.DISPATCHER_NAME)["session"],
                 "agy-B",
             )
 
-            # 3. Session A wakes up with the same stale lastUserInput/initialNumSteps -> must NOT steal
-            agy.handle_pre_invocation(
+            # 3. Session A wakes up with its last seen lastUserInput/initialNumSteps -> must NOT steal or inject
+            stale_resp = agy.handle_pre_invocation(
                 self.repo,
                 self.state_dir,
                 {
                     "hookEventName": "PreInvocation",
                     "conversationId": "agy-A",
                     "cwd": str(self.root),
-                    "lastUserInput": "开始派活",
-                    "initialNumSteps": 1,
+                    "lastUserInput": "继续",
+                    "initialNumSteps": 5,
                 },
             )
+            self.assertEqual(stale_resp, {})
             self.assertEqual(
                 state.read_state(self.control / state.DISPATCHER_NAME)["session"],
                 "agy-B",
@@ -149,7 +168,7 @@ class AgyDispatcherTests(unittest.TestCase):
             # 4. Foreign worker copy directory never claims authority
             foreign = self.root / "codex1"
             foreign.mkdir()
-            agy.handle_pre_invocation(
+            foreign_resp = agy.handle_pre_invocation(
                 self.repo,
                 self.state_dir,
                 {
@@ -160,6 +179,7 @@ class AgyDispatcherTests(unittest.TestCase):
                     "initialNumSteps": 1,
                 },
             )
+            self.assertEqual(foreign_resp, {})
             self.assertEqual(
                 state.read_state(self.control / state.DISPATCHER_NAME)["session"],
                 "agy-B",

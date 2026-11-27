@@ -141,6 +141,44 @@ class ParkedTaskGuards(unittest.TestCase):
             ["空转终端待关 a", "待议无触发源 b"],
         )
 
+    def test_actionable_flags_zero_running_with_unfixed_reds_and_stale_phase(self) -> None:
+        patrol_lines = [
+            "- 页面红 5｜无人负责｜a、b、c、d、e",
+            "- 页面红 3｜已分诊，未修复｜triage-x｜f、g、h",
+        ]
+        idle_items = brief.actionable(
+            [], [], [], [], [], [], patrol_lines,
+            running_count=0,
+            phase_stale="阶段文档 PHASE.md 落后于源码合入，待更新",
+        )
+        self.assertTrue(any("在跑为 0 且仍有待修红（无主页 5／已分诊未修 3）" in item for item in idle_items))
+        self.assertIn("阶段文档 PHASE.md 落后于源码合入，待更新", idle_items)
+
+        active_items = brief.actionable(
+            [], [], [], [], [], [], patrol_lines,
+            running_count=2,
+            phase_stale=None,
+        )
+        self.assertFalse(any("在跑为 0" in item for item in active_items))
+
+    def test_stale_phase_reason_detects_lagging_timestamp(self) -> None:
+        from shiftboss import phase as phase_mod
+        stale = phase_mod.Phase(
+            path=Path("/tmp/PHASE.md"),
+            status="active",
+            text="# 阶段\n重心：测试\n更新时间：2026-11-26 10:00\n",
+        )
+        fresh = phase_mod.Phase(
+            path=Path("/tmp/PHASE.md"),
+            status="active",
+            text="# 阶段\n重心：测试\n更新时间：2026-11-27 15:00\n",
+        )
+        from datetime import datetime
+        latest_code_ts = int(datetime(2026, 11, 27, 14, 58).timestamp())
+        with patch("shiftboss.delivery_progress.snapshot", return_value={"last_code_time": latest_code_ts}):
+            self.assertIn("待更新", brief.stale_phase_reason(Path("/tmp/hub.git"), stale) or "")
+            self.assertIsNone(brief.stale_phase_reason(Path("/tmp/hub.git"), fresh))
+
 
 if __name__ == "__main__":
     unittest.main()

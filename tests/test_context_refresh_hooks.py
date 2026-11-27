@@ -27,6 +27,9 @@ class ContextRefreshHooks(unittest.TestCase):
         (self.repo / 'shiftboss/README.md').write_text(
             '### 2.0 节奏\nExisting finite results are reused.\n'
             '### 2.1 甲方\nOnly dispatchers merge.\n'
+            '### 3.0 基础设施\nCheck idle dispatch when running is zero.\n'
+            '### 3.5 待议\nShow pending tasks in brief.\n'
+            '### 3.7 待办与空闲工作\nContinue authorized work automatically.\n'
             '### 4.3 写权\nDisposable outputs may be deleted.\n'
             '### 5.1 判据\nMachine-checkable rules use scripts.\n')
         self.payload = {'hook_event_name': 'SessionStart', 'session_id': 'owner',
@@ -142,7 +145,7 @@ class ContextRefreshHooks(unittest.TestCase):
         text = self.context()
         self.assertIn('缺第2.1节', text)
         self.assertIn('超过文档读取上限', text)
-        self.assertEqual(len(state.read_state(self.control / 'context-refresh.json')['errors']), 5)
+        self.assertEqual(len(state.read_state(self.control / 'context-refresh.json')['errors']), len(context_refresh.WORKFLOW_SECTIONS) + 1)
 
     def test_invalid_private_state_is_not_silently_treated_as_empty(self):
         (self.control / 'todo.json').write_text('{broken')

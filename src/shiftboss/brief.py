@@ -275,7 +275,67 @@ def docs_drift(repo: Path) -> list[str]:
     return drift(repo, missing=False)
 
 
-def actionable(review, closing, ready, todos, bell, verify, patrol_lines, automerged=(), stale=(), drifted=(), audit=None, draining=(), idle_parked=(), orphan_pending=()) -> list[str]:
+def _parse_phase_updated_at(text: str) -> datetime | None:
+    """解析 PHASE.md 中的「更新时间」字段。"""
+    for raw in text.splitlines():
+        line = raw.strip()
+        for sep in ("：", ":"):
+            if line.startswith("更新时间" + sep):
+                value = line.split(sep, 1)[1].strip()
+                for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+                    try:
+                        return datetime.strptime(value, fmt)
+                    except ValueError:
+                        continue
+    return None
+
+
+def stale_phase_reason(git_dir: Path, current: phase.Phase,
+                       *, lag_hours: float = 4.0, merge_threshold: int = 5) -> str | None:
+    """检查当前阶段文档是否落后于近期源码合入，避免跨会话遗忘更新 PHASE.md。"""
+    if current.status != "active":
+        return None
+    updated = _parse_phase_updated_at(current.text)
+    try:
+        snap = delivery_progress.snapshot(git_dir)
+    except (ValueError, OSError):
+        return None
+    last_code_time = snap.get("last_code_time")
+    if last_code_time is None:
+        return None
+    if updated is None:
+        return "阶段文档 PHASE.md 缺更新时间"
+    updated_ts = updated.timestamp()
+    if last_code_time <= updated_ts:
+        return None
+    if last_code_time - updated_ts >= lag_hours * 3600:
+        return "阶段文档 PHASE.md 落后于源码合入，待更新"
+    try:
+        code_paths = [f":(glob)**/*.{suffix}" for suffix in delivery_progress.CODE_SUFFIXES]
+        code_paths += [":(exclude)shiftboss/**", ":(exclude)docs/**", ":(exclude)out/**", ":(exclude)vendor/**"]
+        out = subprocess.run(
+            ["git", f"--git-dir={git_dir}", "rev-list", "--count", "--first-parent",
+             f"--since={int(updated_ts) + 1}", "refs/heads/main", "--", *code_paths],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        if out.isdigit() and int(out) >= merge_threshold:
+            return f"阶段文档 PHASE.md 落后 {out} 次源码合入，待更新"
+    except OSError:
+        pass
+    return None
+
+
+def _count_patrol_red_pages(patrol_lines: list[str], status: str) -> int:
+    import re
+    total = 0
+    for line in patrol_lines:
+        match = re.match(rf"^- 页面红 (\d+)｜{re.escape(status)}｜", line)
+        if match:
+            total += int(match.group(1))
+    return total
+
+
+def actionable(review, closing, ready, todos, bell, verify, patrol_lines, automerged=(), stale=(), drifted=(), audit=None, draining=(), idle_parked=(), orphan_pending=(), *, running_count: int | None = None, phase_stale: str | None = None) -> list[str]:
     """派活方现在就能动手的事项：在等条件的不算。Stop 钩子据此拦下收尾，见 `shiftboss.hooks.show_brief`。"""
     items = []
     if automerged:
@@ -299,6 +359,20 @@ def actionable(review, closing, ready, todos, bell, verify, patrol_lines, autome
     patrol_reds = [line for line in patrol_lines if line.startswith("- 页面红 ") and "｜无人负责｜" in line]
     if patrol_reds:
         items.append(f"页面红无主 {len(patrol_reds)} 组")
+    if running_count == 0:
+        unowned_pages = _count_patrol_red_pages(patrol_lines, "无人负责")
+        triaged_pages = _count_patrol_red_pages(patrol_lines, "已分诊，未修复")
+        if unowned_pages or triaged_pages or reds:
+            detail = "／".join(
+                part for part in (
+                    f"无主页 {unowned_pages}" if unowned_pages else "",
+                    f"已分诊未修 {triaged_pages}" if triaged_pages else "",
+                    f"工具闸无主 {len(reds)}" if reds else "",
+                ) if part
+            )
+            items.append(f"在跑为 0 且仍有待修红（{detail}），须接续派修或写明阻塞")
+    if phase_stale:
+        items.append(phase_stale)
     if idle_parked:
         items.append("空转终端待关 " + "、".join(idle_parked))
     if orphan_pending:
@@ -315,6 +389,17 @@ def actionable(review, closing, ready, todos, bell, verify, patrol_lines, autome
     if audit:
         items.append(f"闲时全项目审查 main@{audit[:12]}")
     return items
+
+
+def stale_phase_for(git_dir: Path) -> str | None:
+    """安全检查控制目录的 PHASE.md 是否落后于源码合入；虚拟/不存在的远端路径不报错。"""
+    if not git_dir.exists():
+        return None
+    try:
+        current = phase.read(config.control_dir(git_dir))
+    except OSError:
+        return None
+    return stale_phase_reason(git_dir, current)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -472,7 +557,9 @@ def main(argv: list[str] | None = None) -> int:
     from shiftboss import idle_audit
     items = actionable(review, closing, ready, todos, bell, verify, patrol_lines, automerged,
                        stale, docs_drift(repo), audit=idle_audit.pending(repo, git_dir), draining=draining,
-                       idle_parked=idle_parked, orphan_pending=orphan_pending)
+                       idle_parked=idle_parked, orphan_pending=orphan_pending,
+                       running_count=len(running) if config.automation("verify", repo) else None,
+                       phase_stale=stale_phase_for(git_dir))
     items += progress_actions
     print(f"【时间】{datetime.now():%Y-%m-%d %H:%M}")
     # 该你处理放在最前：派活方每次收尾前据此逐项处理，钩子也据此拦下收尾。

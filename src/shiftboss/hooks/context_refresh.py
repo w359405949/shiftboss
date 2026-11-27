@@ -16,9 +16,9 @@ from shiftboss.hooks.auto_recover import authorized
 from shiftboss.state import read_state, write_state
 
 MODULE = "shiftboss.hooks.context_refresh"
-MAX_BYTES = 16_000
+MAX_BYTES = 36_000
 DOCUMENT_BYTES = 256_000
-WORKFLOW_SECTIONS = ("2.1", "5.1", "2.0", "4.3")
+WORKFLOW_SECTIONS = ("2.1", "3.5", "3.7", "3.0", "5.1", "2.0", "4.3")
 
 
 def section(text: str, number: str) -> str | None:

@@ -234,44 +234,15 @@ def _run_show_brief(repo: Path, state_dir: Path, payload: dict) -> tuple[dict | 
     return None, err
 
 
-def handle_pre_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
-    if not _in_dispatcher_workspace(repo, payload.get("cwd")):
-        return {}
-    from shiftboss.hooks import auto_recover
-    from shiftboss.state import claim_dispatcher, payload_session_id
-    session_id = payload_session_id(payload)
-    if not session_id:
-        return {}
-    owner = _dispatcher_owner(repo)
-    if _should_claim(state_dir, session_id, payload, owner):
-        previous_cwd = os.getcwd()
-        try:
-            os.chdir(repo)
-            claim_dispatcher(session_id)
-        finally:
-            os.chdir(previous_cwd)
-        _remember_claim(state_dir, session_id, payload)
-    elif owner == session_id and payload.get("lastUserInput"):
-        _remember_claim(state_dir, session_id, payload)
-    auto_recover.launch(repo, payload, session_env=SESSION_ENV)
-    return {}
-
-
-def handle_session_start(repo: Path, payload: dict) -> dict:
-    if not _in_dispatcher_workspace(repo, payload.get("cwd")):
-        return {}
+def _emit_context_refresh(repo: Path, session_id: str, event: str) -> dict:
     from shiftboss.config import control_dir
-    from shiftboss.hooks import auto_recover, context_refresh
+    from shiftboss.hooks import context_refresh
     from shiftboss.inbox import origin_git_dir
-    from shiftboss.state import payload_session_id, write_state
-    session_id = payload_session_id(payload)
-    if not session_id or session_id != _dispatcher_owner(repo):
-        return {}
-    auto_recover.launch(repo, payload, session_env=SESSION_ENV)
+    from shiftboss.state import write_state
     directory = control_dir(origin_git_dir(repo), repo)
     context, record = context_refresh.build(repo, directory)
     record.update(
-        event="SessionStart",
+        event=event,
         host="agy",
         session=session_id,
         at=datetime.now(timezone.utc).isoformat(),
@@ -287,6 +258,47 @@ def handle_session_start(repo: Path, payload: dict) -> dict:
             }
         ]
     }
+
+
+def handle_pre_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
+    if not _in_dispatcher_workspace(repo, payload.get("cwd")):
+        return {}
+    from shiftboss.hooks import auto_recover
+    from shiftboss.state import claim_dispatcher, payload_session_id
+    session_id = payload_session_id(payload)
+    if not session_id:
+        return {}
+    owner = _dispatcher_owner(repo)
+    claimed = False
+    if _should_claim(state_dir, session_id, payload, owner):
+        previous_cwd = os.getcwd()
+        try:
+            os.chdir(repo)
+            claim_dispatcher(session_id)
+        finally:
+            os.chdir(previous_cwd)
+        _remember_claim(state_dir, session_id, payload)
+        claimed = True
+    elif owner == session_id and payload.get("lastUserInput"):
+        _remember_claim(state_dir, session_id, payload)
+    auto_recover.launch(repo, payload, session_env=SESSION_ENV)
+    # 新会话接管派活权时，SessionStart 早于 PreInvocation 执行且因尚未持权而跳过；
+    # 在首次接管的 PreInvocation 补注一次权威上下文，确保新会话第 1 轮即拿到 PHASE.md 与甲方核心规则。
+    if claimed:
+        return _emit_context_refresh(repo, session_id, "PreInvocation")
+    return {}
+
+
+def handle_session_start(repo: Path, payload: dict) -> dict:
+    if not _in_dispatcher_workspace(repo, payload.get("cwd")):
+        return {}
+    from shiftboss.hooks import auto_recover
+    from shiftboss.state import payload_session_id
+    session_id = payload_session_id(payload)
+    if not session_id or session_id != _dispatcher_owner(repo):
+        return {}
+    auto_recover.launch(repo, payload, session_env=SESSION_ENV)
+    return _emit_context_refresh(repo, session_id, "SessionStart")
 
 
 def handle_pre_tool_use(repo: Path, payload: dict) -> dict:
