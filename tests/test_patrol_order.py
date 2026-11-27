@@ -8,7 +8,7 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from shiftboss.patrol import Patrol, periodic_lines, periodic_loop, route_order
+from shiftboss.patrol import CPU_THROTTLE_RATIO, Patrol, cpu_throttle_ratio, periodic_lines, periodic_loop, route_order
 
 
 class PatrolOrder(unittest.TestCase):
@@ -156,6 +156,91 @@ class PatrolOrder(unittest.TestCase):
                 if release == 0:
                     self.assertEqual(batch, ['cold-a', 'cold-b'])
         self.assertEqual(seen, ['cold-a', 'cold-b', 'hot-a', 'hot-b'])
+
+    def test_cpu_throttle_ratio_tracks_lowest_baseline_and_detects_slowdown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with patch('shiftboss.patrol.cpu_probe_ms', side_effect=[12.0, 10.0, 15.0, 20.0]):
+                self.assertIsNone(cpu_throttle_ratio(directory))
+                self.assertIsNone(cpu_throttle_ratio(directory))
+                self.assertIsNone(cpu_throttle_ratio(directory))
+                ratio = cpu_throttle_ratio(directory)
+                self.assertIsNotNone(ratio)
+                self.assertGreaterEqual(ratio, CPU_THROTTLE_RATIO)
+                self.assertAlmostEqual(ratio, 2.0)
+
+    def test_watch_discards_throttled_run_without_recording_and_retries(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            worker = Patrol.__new__(Patrol)
+            worker.directory = directory
+            worker.remote = directory
+            worker.workspace = directory
+            worker.pass_release = 'rel-1'
+            worker.state = {'swept_release': 'rel-1', 'pass': 0, 'checked': {}, 'red': {}}
+            worker.prepare = lambda: None
+            worker.save = lambda: None
+            worker.checkout_tip = lambda **_: 'rel-1'
+            worker.policy = lambda: {'list': ['list'], 'check': ['check']}
+            worker.routes = lambda *_, **__: ['/?view=home']
+            worker.yield_to_verify = lambda _: None
+            calls = []
+
+            def fake_check(_cmd, route, index):
+                log = directory / f'run-{len(calls)}.log'
+                log.write_text('throttled or ok', encoding='utf-8')
+                calls.append(log)
+                return (1 if len(calls) == 1 else 0), log
+
+            recorded = []
+
+            def fake_record(route, code, log, sha):
+                recorded.append((route, code, log.name))
+                (directory / 'stop').touch()
+
+            worker.check = fake_check
+            worker.record = fake_record
+            # First post-check probe is throttled (2.5x), second post-check probe is normal (None).
+            worker.cpu_throttle_ratio = iter([2.5, None]).__next__
+            with patch('shiftboss.patrol.verify.index_of', return_value={'last_consistent': 'rel-1'}), \
+                 patch('shiftboss.patrol.shutil.disk_usage', return_value=SimpleNamespace(free=10 * 2**30)):
+                worker.watch()
+            self.assertEqual(len(calls), 2)
+            self.assertFalse(calls[0].exists())
+            self.assertTrue(calls[1].exists())
+            self.assertEqual(recorded, [('/?view=home', 0, 'run-1.log')])
+
+    def test_periodic_discards_mid_run_throttled_sample_without_reporting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            worker = Patrol.__new__(Patrol)
+            worker.repo = worker.remote = worker.directory = directory
+            worker.workspace = directory / 'patrol'
+            worker.state = {}
+            worker.save = lambda: None
+            marker = worker.periodic_workspace / '.git/shiftboss-patrol-owned'
+            marker.parent.mkdir(parents=True)
+            marker.write_text(str(directory), encoding='utf-8')
+            item = {'name': 'memory', 'run': ['check'], 'every_minutes': 0}
+            worker.policy = lambda workspace=None: {'periodic': [item]} if workspace else {}
+            worker.checkout_tip = lambda *_: 'sha-1'
+            # Pre-check normal (None), post-check throttled (3.0x)
+            worker.cpu_throttle_ratio = iter([None, 3.0]).__next__
+
+            def read_main_plan(repo, command, path, *, check):
+                return SimpleNamespace(returncode=0, stdout=json.dumps({
+                    'verification': {'patrol': {'periodic': [item]}},
+                }))
+
+            with patch('shiftboss.patrol.git', side_effect=read_main_plan), \
+                 patch('shiftboss.patrol.os.getloadavg', return_value=(0, 0, 0)), \
+                 patch('shiftboss.patrol.process_output.writer', side_effect=lambda *_: StringIO()), \
+                 patch('shiftboss.patrol.run_until_idle', return_value=1), \
+                 patch('shiftboss.patrol.ring') as bell:
+                worker.run_periodic()
+            self.assertEqual(worker.state.get('periodic'), {})
+            self.assertIn('CPU 降频', worker.state.get('periodic_yield', ''))
+            bell.assert_not_called()
 
 
 if __name__ == '__main__':
