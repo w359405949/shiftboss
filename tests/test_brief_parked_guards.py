@@ -109,6 +109,17 @@ class ParkedTaskGuards(unittest.TestCase):
         actions = self.action_line(self.render_brief(statuses=statuses))
         self.assertIn("待议无触发源 lonely-line", actions)
 
+    def test_pending_section_always_renders_in_brief(self) -> None:
+        empty = self.render_brief(statuses=[])
+        self.assertIn("【待议】：无", empty)
+
+        statuses = [("owned-line", "待议", "—", "停着", "已合并", "")]
+        reminders = [{"id": "T9", "line": "owned-line", "when": "at:9999999999", "text": "Follow"}]
+        text = self.render_brief(statuses=statuses, reminders=reminders)
+        self.assertIn("【待议】1", text)
+        self.assertIn("- owned-line｜待议｜触发源：待办 T9", text)
+        self.assertLess(text.index("【待议】1"), text.index("【在跑】"))
+
     def test_any_structured_wakeup_source_clears_orphan_pending(self) -> None:
         statuses = [("owned-line", "待定夺", "—", "停着", "已合并", "")]
         cases = [

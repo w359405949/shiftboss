@@ -335,18 +335,19 @@ def main(argv: list[str] | None = None) -> int:
     puzzles = decisions.pending(repo, kind="puzzle")
     out.append(f"【我的困惑】{len(puzzles)}" if puzzles else "【我的困惑】：无")
     out += decisions.summary_lines(puzzles)
+    pending_pos = len(out)
     out += mistake_lines(git_dir)
     from shiftboss.dispatch import read_quota, round_cap_due
     from shiftboss.taskbook import Taskbook, execution_status, unmet_dependencies
     from shiftboss import todo as todo_mod
-    todo_linked = {
-        part.strip()
-        for item in todo_mod.load(git_dir)
-        for part in (item.get("line") or "").split(",")
-        if part.strip()
-    }
+    todo_by_line: dict[str, list[str]] = {}
+    for item in todo_mod.load(git_dir):
+        for part in (item.get("line") or "").split(","):
+            if part := part.strip():
+                todo_by_line.setdefault(part, []).append(str(item.get("id") or "todo"))
+    todo_linked = set(todo_by_line)
     running, review, closing, ready, blocked = [], [], [], [], []
-    idle_parked, orphan_pending = [], []
+    idle_parked, orphan_pending, pending_tasks = [], [], []
     parked = set()
     from shiftboss import automerge
     try:
@@ -413,10 +414,23 @@ def main(argv: list[str] | None = None) -> int:
             blocked.append(f"{label}｜{'｜'.join(reasons)}")
             if state == "停着" and worker_copy:
                 idle_parked.append(name)
-            if scheduled.startswith(("待议", "待定夺")) and not waits and name not in todo_linked:
-                orphan_pending.append(name)
+            if scheduled.startswith(("待议", "待定夺")):
+                triggers = list(waits) + [f"待办 {tid}" for tid in todo_by_line.get(name, ())]
+                detail_parts = [scheduled]
+                blocker = book.meta().get("阻塞于") if book else None
+                if blocker not in (None, "", "—"):
+                    detail_parts.append(blocker)
+                detail_parts.append(f"触发源：{'、'.join(triggers)}" if triggers else "无触发源")
+                pending_tasks.append(f"{name}｜{'｜'.join(detail_parts)}")
+                if not waits and name not in todo_linked:
+                    orphan_pending.append(name)
         else:
             ready.append(label + ("｜分支有未合进展" if pushed.startswith("进行中") else ""))
+    # 待议始终单列显示在简报顶部，不埋在【排队】阻塞里。
+    out[pending_pos:pending_pos] = [
+        f"【待议】{len(pending_tasks)}" if pending_tasks else "【待议】：无",
+        *(f"- {item}" for item in pending_tasks),
+    ]
     out.append(f"【在跑】{len(running)}/{read_quota()} 会话" + ("" if running else "：无"))
     out += [f"- {item}" for item in running]
     if parked:
