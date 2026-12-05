@@ -201,7 +201,7 @@ def with_closure(stages: list[dict], root: Path | None = None) -> list[dict]:
         cwd = root or REPO
         remote = subprocess.run(["git", "remote", "get-url", "origin"], cwd=cwd,
                                 capture_output=True, text=True)
-        directory = (config.control_dir(origin(cwd), cwd) / "verification" / "closure-failures"
+        directory = (config.artifact_dir(origin(cwd), cwd) / "verification" / "closure-failures"
                      if remote.returncode == 0 else cwd / "out" / "generation-checks" / "closure-failures")
         directory.mkdir(parents=True, exist_ok=True)
         # Every failure owns its original output; a later retry cannot overwrite it.
@@ -470,7 +470,7 @@ CHECKS_DIR = "generation-checks"
 def checks_dir() -> Path:
     from shiftboss import config
     from shiftboss.verify import origin
-    return config.control_dir(origin(REPO)) / CHECKS_DIR
+    return config.artifact_dir(origin(REPO), REPO) / CHECKS_DIR
 
 
 def closure_input_identity(paths: list[Path]) -> list:
@@ -611,7 +611,7 @@ def affected_stages(stages: list[dict], paths: list[str]) -> list[dict]:
 def branch_check(ref: str) -> int:
     """分支改到生成输入时，在全新检出里只跑受影响的阶段（用户定 D43：只测受影响的这一块）。
 
-    在独立 worktree 里跑，不碰副本工作树，产物不提交；结果按提交号记进控制目录，`shiftboss merge` 据此放行。
+    在独立 worktree 里跑，不碰副本工作树；结果和原件按提交号放进共用 out，供合并核对。
     """
     from shiftboss import config
     def git(*args, cwd=REPO):
@@ -630,7 +630,10 @@ def branch_check(ref: str) -> int:
         return 0
     print(f"{head[:12]} 改到生成输入；受影响阶段（{len(chosen)}/{len(stages)}）：{', '.join(s['name'] for s in chosen)}", flush=True)
     started = time.time()
-    worktree = Path(tempfile.mkdtemp(prefix="branch-check-", dir=REPO / "out"))
+    checks = checks_dir()
+    scratch = REPO / "out"
+    scratch.mkdir(exist_ok=True)
+    worktree = Path(tempfile.mkdtemp(prefix="branch-check-", dir=scratch))
     worktree.rmdir()
     try:
         added = git("worktree", "add", "--detach", "--quiet", str(worktree), head)
@@ -647,7 +650,7 @@ def branch_check(ref: str) -> int:
         output = done.stdout + done.stderr
         # 终端只预览末尾；完整回显和失败阶段日志必须先搬出即将删除的检出。
         from shiftboss.process_output import writer
-        evidence_root = REPO / "out" / CHECKS_DIR / head
+        evidence_root = checks / head
         evidence_root.mkdir(parents=True, exist_ok=True)
         evidence = Path(tempfile.mkdtemp(prefix="run-", dir=evidence_root))
         diagnostics = {"directory": str(evidence), "command": command,
@@ -677,7 +680,7 @@ def branch_check(ref: str) -> int:
               "diagnostics": diagnostics, "stages": [s["name"] for s in chosen],
               "inputs": sorted({p for p in paths if any(matches_prefix(p, prefix) for s in chosen for prefix in s["inputs"])}),
               "seconds": round(time.time() - started, 1), "at": time.time()}
-    target = checks_dir() / f"{head}.json"
+    target = checks / f"{head}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n{'通过' if ok else '失败'}：{len(chosen)} 个阶段，{record['seconds']}s；已记 {target}")
@@ -697,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--full", action="store_true", help="完整生成：按顺序跑全部阶段")
     ap.add_argument("--stage", action="append", default=[], help="点名阶段，可重复；连同下游")
     ap.add_argument("--branch-check", nargs="?", const="HEAD", metavar="REF",
-                    help="在全新检出里只跑该提交（默认 HEAD）相对 origin/main 改到的生成阶段，结果记进控制目录供合入核对")
+                    help="在全新检出里只跑该提交（默认 HEAD）相对 origin/main 改到的生成阶段，结果写入共用 out 供合入核对")
     args = ap.parse_args(argv)
     if args.branch_check:
         return branch_check(args.branch_check)

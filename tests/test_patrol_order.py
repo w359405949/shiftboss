@@ -50,6 +50,7 @@ class PatrolOrder(unittest.TestCase):
             worker = Patrol.__new__(Patrol)
             worker.repo = worker.remote = worker.directory = directory
             worker.workspace = directory / 'patrol'
+            worker.logs = directory / 'logs'
             worker.state = {}
             worker.save = lambda: None
             marker = worker.periodic_workspace / '.git/shiftboss-patrol-owned'
@@ -57,7 +58,7 @@ class PatrolOrder(unittest.TestCase):
             marker.write_text(str(directory), encoding='utf-8')
             item = {'name': 'memory', 'run': ['check'], 'every_minutes': 0, 'skip_exit_code': 77}
             worker.policy = lambda workspace=None: {'periodic': [item]} if workspace else {}
-            commits = iter(['one', 'two', 'three', 'four', 'five', 'six'])
+            commits = iter(['one', 'two', 'three', 'four', 'five', 'six', 'six'])
             worker.checkout_tip = lambda *_: next(commits)
 
             def read_main_plan(repo, command, path, *, check):
@@ -69,7 +70,7 @@ class PatrolOrder(unittest.TestCase):
             with patch('shiftboss.patrol.git', side_effect=read_main_plan), \
                  patch('shiftboss.patrol.os.getloadavg', return_value=(0, 0, 0)), \
                  patch('shiftboss.patrol.process_output.writer', side_effect=lambda *_: StringIO()), \
-                 patch('shiftboss.patrol.run_until_idle', side_effect=[77, 1, 77, 1, 0, 77]), \
+                 patch('shiftboss.patrol.run_until_idle', side_effect=[77, 1, 77, 1, 0, 77, 0]), \
                  patch('shiftboss.patrol.ring') as bell, \
                  patch('shiftboss.patrol.read_state', return_value=worker.state), \
                  patch('shiftboss.patrol.lane_pid', return_value=None):
@@ -89,6 +90,9 @@ class PatrolOrder(unittest.TestCase):
                 worker.run_periodic()
                 self.assertIn('｜红（首见', periodic_lines(directory)[1])
                 self.assertEqual(bell.call_count, 2)
+                worker.run_periodic()
+                self.assertEqual(worker.state['periodic']['memory']['commit'], 'six')
+                self.assertEqual(worker.state['periodic']['memory']['code'], 0)
 
     def test_priority_groups_keep_oldest_first(self):
         routes = ['normal', 'red-new', 'impact-new', 'red-old', 'impact-old', 'never']
@@ -216,6 +220,7 @@ class PatrolOrder(unittest.TestCase):
             worker = Patrol.__new__(Patrol)
             worker.repo = worker.remote = worker.directory = directory
             worker.workspace = directory / 'patrol'
+            worker.logs = directory / 'logs'
             worker.state = {}
             worker.save = lambda: None
             marker = worker.periodic_workspace / '.git/shiftboss-patrol-owned'

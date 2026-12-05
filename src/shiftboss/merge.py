@@ -946,7 +946,7 @@ def stash_copy_leftovers(name: str, copy: str | None, branch: str) -> None:
 
 
 def prune_line_evidence(name: str, copy: str | None) -> None:
-    """归档即删这条线的证据：执行副本里的 `out/<name>`、`out/*/<name>`，与系统临时目录下名字含 `<name>` 的目录。
+    """归档清理副本、共用 out/tasks 和系统临时目录中属于本线的证据。
 
     证据只为核对存在，核对认定结束就用完了；`out/` 本是可整根删除的目录。
     不留着它，20 个副本轮换承接几百条线，`out/` 会无界增长到上百 GB。
@@ -958,16 +958,24 @@ def prune_line_evidence(name: str, copy: str | None) -> None:
     import tempfile
     from shiftboss.taskbook import Taskbook
     temp = [target for target in Path(tempfile.gettempdir()).glob(f"*{name}*") if target.is_dir()]
-    users = [book.name for book in Taskbook.iter_active(REPO)
-             if book.name != name and f"out/{name}/" in book.contract_text()]
+    evidence_paths = (f"out/{name}/", f"out/tasks/{name}/", f"control/handoff/{name}/")
+    users = []
+    for book in Taskbook.iter_active(REPO):
+        if book.name != name:
+            contract = book.contract_text()
+            if any(prefix in contract for prefix in evidence_paths):
+                users.append(book.name)
     if users:
         print(f"  保留证据 {Path(copy) / 'out' / name if copy else 'out/' + name}：在办任务书 {'、'.join(users)} 引用", flush=True)
         copy = None
     # 一条线换过副本（关掉重开、续派到别的副本）时，旧副本里也留着它的证据：所有执行副本都按名删。
-    from shiftboss.config import copies_dir
+    from shiftboss.config import artifact_dir, copies_dir
     from shiftboss.inbox import origin_git_dir
-    copies = sorted(path for path in copies_dir(origin_git_dir(REPO)).iterdir() if (path / "out").is_dir()) if copy else []
+    remote = origin_git_dir(REPO)
+    copies = sorted(path for path in copies_dir(remote, REPO).iterdir() if (path / "out").is_dir()) if copy else []
     local = [target for path in copies for target in (path / "out" / name, *(path / "out").glob(f"*/{name}"))]
+    if not users:
+        local.append(artifact_dir(remote, REPO) / "tasks" / name)
     for target in [*local, *temp]:
         if target.is_dir():
             size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file())

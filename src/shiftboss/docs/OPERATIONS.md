@@ -8,7 +8,9 @@
 项目专有的约定（架构依据、术语、测试目录、证据目录、完成标准的不放松清单）见项目 `README.md` 指向的项目文档；文档写法见本文第 7 节。
 只同步本目录文档用 `shiftboss bootstrap --docs-only`；核对用 `--docs-only --check`。此模式不准备副本、不改配额、远端或钩子，不能与 `--copies`、`--executor` 同用。
 家目录：项目旁的 `<项目名>.shiftboss/`（`shiftboss.toml` 的 `copies_dir` 可改），放 bare 仓库 `hub.git`、全部执行方副本（`<执行方><序号>`）与验证工作区 `verify/`。
-控制目录：家目录下的 `control/`（`shiftboss.toml` 的 `control_dir` 可改），放仅派活方读写的私有文档（执行方评估 `EXECUTORS.md`、错题本 `mistakes.md`）、台账、配额、门铃与验证报告；工作副本内不存放、不链接。**例外**：Codex 执行方共用其中 `codex-home/` 的配置、会话与记忆，与派活方的 `CODEX_HOME` 分开；执行方可只读其中 `verification/` 的日志与筛查，用于修认领给本线的红；`triage` 任务书的执行方另可只读 `patrol/` 的状态与日志。
+控制目录：家目录下的 `control/`（`shiftboss.toml` 的 `control_dir` 可改），存放私有文档、任务台账、配额、门铃和已结算验证报告。Codex 执行方共用其中 `codex-home/` 的配置、会话与记忆。修复与分诊线按合同读所需的报告和原件。
+
+可重建输出放在各工作副本的 `out/<任务书名>/`，跨副本交回或复核的回显、截图、探测记录、构建中间产物和比对结果放在家目录的 `out/tasks/<任务书名>/`。交回记录给出源码或发布提交、命令和输出路径。共用输出目录还包含 `out/verification/`、`out/patrol/` 和 `out/generation-checks/`。任务归档时回收本线输出；停写后可以整目录清理，清理后缺失的原件按原命令重生成。已结算的退出码和红项仍从控制台账读取。
 
 | 入口 | 用途 |
 | --- | --- |

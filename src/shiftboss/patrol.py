@@ -142,7 +142,8 @@ class Patrol:
         if self.workspace in (self.repo, self.remote):
             raise ValueError("巡检副本必须独立")
         self.directory = state_dir(self.remote)
-        (self.directory / "logs").mkdir(parents=True, exist_ok=True)
+        self.logs = config.artifact_dir(self.remote, self.repo) / NAME / "logs"
+        self.logs.mkdir(parents=True, exist_ok=True)
         # 页面支线与定时支线是两个进程，各写各的状态文件，免得整份覆盖吃掉对方的字段。
         self.state_file = self.directory / state_file
         self.state = read_state(self.state_file) or {"pass": 0, "red": {}}
@@ -246,10 +247,10 @@ class Patrol:
         current = self.policy(workspace).get("periodic") or []
         for item in filter(due, current):
             name, previous = item["name"], results.get(item["name"]) or {}
-            if previous.get("commit") == sha:
+            if previous.get("commit") == sha and previous.get("log") and Path(previous["log"]).is_file():
                 results[name] = {**previous, "tried": time.time()}; self.save()
                 continue
-            log = self.directory / "logs" / f"periodic-{re.sub(r'[\s/\\:]+', '_', name)}.log"
+            log = self.logs / f"periodic-{re.sub(r'[\s/\\:]+', '_', name)}.log"
             env = os.environ.copy(); env["PYTHONIOENCODING"] = "utf-8"
             started = time.time()
             with process_output.writer(log, self.repo) as handle:
@@ -288,7 +289,7 @@ class Patrol:
         raise ValueError(f"巡检清单命令没有输出 pages：{p.stderr.strip()[-500:]}")
 
     def check(self, command: list[str], route: str, index: int) -> tuple[int, Path]:
-        log = self.directory / "logs" / f"{self.state['pass']:04d}-{index:03d}.log"
+        log = self.logs / f"{self.state['pass']:04d}-{index:03d}.log"
         argv = interpreter([part.replace("{route}", route).replace("{index}", str(index)) for part in command])
         env = os.environ.copy(); env["PYTHONIOENCODING"] = "utf-8"
         # 工具日志由派活仓库统一定义存储协议，跨历史检出保持可读。

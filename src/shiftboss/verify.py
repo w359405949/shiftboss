@@ -397,7 +397,9 @@ class Verifier:
         if self.workspace == self.repo or self.workspace == self.remote:
             raise ValueError('验证副本必须独立')
         self.directory=state_dir(self.remote)
-        for name in ('runs','findings','logs'): (self.directory/name).mkdir(parents=True,exist_ok=True)
+        for name in ('runs','findings'): (self.directory/name).mkdir(parents=True,exist_ok=True)
+        artifacts=config.artifact_dir(self.remote,self.repo)/NAME
+        self.logs=artifacts/'logs'; self.logs.mkdir(parents=True,exist_ok=True)
         legacy=self.directory/'repairs'
         if legacy.is_dir():
             # 旧名字叫 repairs，内容却不是任务书。改名的同时把旧票据搬过来，别丢历史。
@@ -410,7 +412,7 @@ class Verifier:
         self.policy_commit=git(self.repo,'rev-parse','HEAD').stdout.strip()
         driver=(Path(__file__).resolve().with_name('verify_tests.py')).read_bytes()
         self.driver_hash=hashlib.sha256(driver).hexdigest()
-        controllers=self.directory/'controllers';controllers.mkdir(exist_ok=True)
+        controllers=artifacts/'controllers';controllers.mkdir(exist_ok=True)
         self.driver=controllers/(self.driver_hash+'.py')
         if self.driver.exists():
             if self.driver.read_bytes()!=driver: raise ValueError('验证驱动快照损坏')
@@ -488,7 +490,7 @@ class Verifier:
             raise ValueError(f'无效命令：{label}')
         self.stage(sha,label)
         cmd=[sys.executable,*command[1:]] if command[0]=='python' else command
-        log=self.directory/'logs'/f'{sha}-{label}.log'
+        log=self.logs/f'{sha}-{label}.log'
         start=time.monotonic()
         # 卡死才结束：按进展判断，日志连续 IDLE_KILL 秒没有新输出才算卡死；总耗时不设上限（用户要求耗时不设硬门槛，
         # 主机负载高时生成可远超预算，按总时长杀会让派生物发布不了）。页面闸照旧由自己的单页会话期限兜。

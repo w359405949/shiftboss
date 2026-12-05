@@ -275,3 +275,8 @@ def control_dir(bare: Path, root: Path | None = None) -> Path:
         path = default_control_dir(bare)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def artifact_dir(bare: Path, root: Path | None = None) -> Path:
+    """共享的可重建输出。控制台账和仓库数据不放在这里。"""
+    return copies_dir(bare, root) / "out"

@@ -160,7 +160,8 @@ class OutputProtocol(unittest.TestCase):
         self.install()
         (self.root / 'logs').mkdir()
         instance = object.__new__(Verifier)
-        instance.directory = instance.workspace = instance.repo = self.root
+        instance.workspace = instance.repo = self.root
+        instance.logs = self.root / 'logs'
         instance.stage = lambda *args: None
         result = instance.command('abc', 'gate-1', ['python', '-c', "import sys; print('fixture-reference'); sys.exit(9)"])
         self.assertEqual(result['returncode'], 9)
@@ -195,7 +196,7 @@ class OutputProtocol(unittest.TestCase):
         instance = object.__new__(patrol.Patrol)
         instance.repo = self.root
         instance.workspace = old
-        instance.directory = directory
+        instance.logs = directory / 'logs'
         instance.state = {'pass': 1}
         command = [sys.executable, '-c', "print('x'*3000)"]
         code, log = instance.check(command, '/sample', 1)
@@ -205,7 +206,7 @@ class OutputProtocol(unittest.TestCase):
         verifier = object.__new__(Verifier)
         verifier.repo = self.root
         verifier.workspace = old
-        verifier.directory = directory
+        verifier.logs = directory / 'logs'
         verifier.stage = lambda *args: None
         result = verifier.command('fixture', 'gate-old', command)
         verified_log = Path(result['log'])

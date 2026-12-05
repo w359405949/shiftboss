@@ -14,9 +14,7 @@ from shiftboss import verify
 from shiftboss.outputs import CATALOG, catalog_document
 from shiftboss.state import read_state, write_state
 from shiftboss.verify import Verifier, claim, show_report, state_dir
-from shiftboss.config import control_dir
-
-ROOT=Path(__file__).resolve().parents[2]
+from shiftboss.config import artifact_dir, control_dir
 
 class VerificationAcceptance(unittest.TestCase):
     def setUp(self):
@@ -81,7 +79,7 @@ class VerificationAcceptance(unittest.TestCase):
     def test_watch_red_attribution_and_claim(self):
         log=Path(self.temp.name)/'watch.log'
         with log.open('w',encoding='utf-8') as output:
-            process=subprocess.Popen([sys.executable,'-B','-m','shiftboss.verify','watch','--repo',str(self.repo),'--workspace',str(self.workspace),'--publish','--interval','.1'],cwd=ROOT,stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            process=subprocess.Popen([sys.executable,'-B','-m','shiftboss.verify','watch','--repo',str(self.repo),'--workspace',str(self.workspace),'--publish','--interval','.1'],cwd=self.repo,stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             try:
                 baseline=self.git('rev-parse','HEAD');first=self.wait_report(baseline,process)
                 self.assertEqual(first['failures'],[]);self.assertEqual(first['tests'],2)
@@ -96,7 +94,8 @@ class VerificationAcceptance(unittest.TestCase):
                 self.assertEqual(self.remote_head(),report['generated_commit'])
                 self.assertEqual((self.workspace/'out/package.bin').read_text(),'bad')
                 self.wait_doorbell(bad)
-                with self.assertRaisesRegex(ValueError,'派活记录'): claim(self.remote,failure['ticket'],'repair')
+                claim(self.remote,failure['ticket'],'repair')
+                self.assertIsNone(read_state(state_dir(self.remote)/'claims.json')[failure['ticket']]['session_id'])
                 write_state(control_dir(self.remote)/'sessions.json',{'repair':{'session_id':'acceptance-session','closed':False}})
                 claim(self.remote,failure['ticket'],'repair')
                 inbox=subprocess.run([sys.executable,'-B','-m','shiftboss.inbox','list'],cwd=self.repo,capture_output=True,text=True,encoding='utf-8',timeout=30)
@@ -190,20 +189,25 @@ class VerificationAcceptance(unittest.TestCase):
 
     def test_green_tip_covers_backlog(self):
         worker=Verifier(self.repo,self.workspace)
+        self.assertEqual(worker.logs, artifact_dir(self.remote, self.repo) / 'verification/logs')
         worker.watch(once=True)
         commits=self.batch(8)
         self.assertIn('还差 8 个第一父链提交',show_report(self.remote))
-        before=len(list((worker.directory/'logs').glob('*-tests.log')))
+        before=len(list(worker.logs.glob('*-tests.log')))
         worker.watch(once=True)
-        after=len(list((worker.directory/'logs').glob('*-tests.log')))
+        after=len(list(worker.logs.glob('*-tests.log')))
         self.assertEqual(after-before,1)
         self.assertEqual(worker.index['last'],commits[-1])
         self.assertEqual(worker.index['last_green'],commits[-1])
         report=read_state(worker.directory/'runs'/f'{commits[-1]}.json')
         self.assertEqual(report['covered_count'],8)
         worker.watch(once=True)
-        self.assertEqual(len(list((worker.directory/'logs').glob('*-tests.log'))),after)
+        self.assertEqual(len(list(worker.logs.glob('*-tests.log'))),after)
         self.assertIn('还差 0 个第一父链提交',show_report(self.remote))
+        shutil.rmtree(worker.logs.parent)
+        self.assertEqual(read_state(worker.directory/'runs'/f'{commits[-1]}.json'), report)
+        self.assertEqual(verify.index_of(self.remote)['last_green'], commits[-1])
+        self.assertTrue(Verifier(self.repo, self.workspace).logs.is_dir())
         print('TIP BACKLOG: N=8, suite executions=1, remaining=0')
 
     def test_existing_baseline_red_stays_unknown(self):
@@ -217,7 +221,7 @@ class VerificationAcceptance(unittest.TestCase):
         last=read_state(worker.directory/'runs'/f"{worker.index['last']}.json")
         self.assertIsNone(last['failures'][0]['introduced_by'])
         self.assertEqual(first['failures'][0]['ticket'],last['failures'][0]['ticket'])
-        self.assertEqual(len(list((worker.directory/'logs').glob('*-tests.log'))),2)
+        self.assertEqual(len(list(worker.logs.glob('*-tests.log'))),2)
 
     def test_slow_named_import_rule_runs_in_normal_gate_with_actual_failure(self):
         config=self.repo/'shiftboss.toml'

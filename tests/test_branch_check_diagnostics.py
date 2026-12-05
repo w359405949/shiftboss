@@ -32,7 +32,6 @@ class BranchCheckDiagnostics(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         (self.root / "source/input").write_text("after")
         self.git("commit", "-qam", "change")
-        (self.root / "out").mkdir()
         self.addCleanup(config.load.cache_clear)
 
     def git(self, *args):
@@ -70,6 +69,7 @@ class BranchCheckDiagnostics(unittest.TestCase):
         self.assertFalse(worktree.exists())
         self.assertEqual(record["diagnostics"]["command"], command)
         self.assertEqual(record["diagnostics"]["cwd"], str(worktree))
+        self.assertEqual(Path(record["diagnostics"]["directory"]).parent, self.root / "checks" / head)
         self.assertEqual(command[5:], ["--stage", "fixture"])
         return result, record, printed.getvalue()
 
