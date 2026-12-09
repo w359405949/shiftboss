@@ -65,9 +65,18 @@ def show(proc: subprocess.CompletedProcess) -> None:
             print(output.rstrip(), flush=True)
 
 
+def _optional_regen_absent(key: str, path: Path) -> bool:
+    """无生成计划/产物清单项目（未配置 [regen].<key>、文件不存在且关闭常驻验证）跳过对应校验。"""
+    configured = key in (config.load(REPO).get("regen") or {})
+    return not configured and not path.exists() and not config.automation("verify", REPO)
+
+
 def derived_files() -> list[str]:
     """产物清单按它自己记录的步骤读：它只由常驻验证的完整生成刷新，与当前步骤是否一致归常驻验证管。"""
-    catalog = json.loads((REPO / CATALOG).read_text(encoding="utf-8"))
+    catalog_path = REPO / CATALOG
+    if _optional_regen_absent("catalog", catalog_path):
+        return []
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     files = catalog_files(catalog, [p["command"] for p in catalog.get("producers") or []])
     missing = []
     for name in files:
@@ -111,8 +120,10 @@ def preflight() -> None:
     generation_plan()
 
 
-def generation_plan() -> None:
+def generation_plan() -> dict | None:
     # 合并前检查一次，合并后再检查新清单，避免空清单被当成“全绿”。
+    if _optional_regen_absent("plan", REPO / config.plan_file(REPO)):
+        return None
     plan = regen.load_plan()
     if not isinstance(plan, dict):
         raise MergeError("regen.json 必须是包含生成计划（stages 或 steps）与 gates 的对象")
@@ -127,6 +138,7 @@ def generation_plan() -> None:
                        or any(not isinstance(arg, str) or not arg for arg in cmd)
                        for cmd in commands)):
             raise MergeError(f"regen.json 的 {key} 必须是非空命令列表")
+    return plan
 
 
 OLD_WORKFLOW_MODULE = re.compile(
@@ -467,11 +479,10 @@ def fast_checks(before: str, *, task: str | None = None) -> None:
     if book:
         print(f"快速检查任务：{book.name}（任务书清单）", flush=True)
     started = time.monotonic()
-    generation_plan()
+    plan = generation_plan()
     # 未归层的测试文件会让常驻验证的生成阶段整体失败；在引入它的那次合并就拦下。
     # 分层是可选声明，与 regen 的判法一致：没声明就不查。
-    plan = regen.load_plan()
-    if "gate_layers" in plan:
+    if plan is not None and "gate_layers" in plan:
         try:
             regen.validate_layers(plan)
         except (ValueError, KeyError) as exc:
@@ -709,6 +720,8 @@ def regenerate(before: str) -> tuple[str | None, str]:
     `merge_regen_skip` 列出的前缀不触发生成。
     """
     from shiftboss.verify import generation_needed
+    if _optional_regen_absent("plan", REPO / config.plan_file(REPO)):
+        return None, "未配置生成计划，合并时不生成"
     plan = regen.load_plan()
     if not plan.get("merge_regen"):
         return None, "合并时不生成，派生物由后台验证补齐"
@@ -1072,6 +1085,8 @@ def generation_input_reason(target: str, reviewed: bool = False, *, base: str | 
     if reviewed:
         return None
     from shiftboss import regen
+    if _optional_regen_absent("plan", REPO / config.plan_file(REPO)):
+        return None
     stages = regen.validate_stages(regen.load_plan())
     if not stages:
         return None
