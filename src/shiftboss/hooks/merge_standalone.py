@@ -16,9 +16,17 @@ import re
 import sys
 
 # 只认命令位置：行首、`;`、`&`、`|`、`(`、`{` 与 do/then/else 之后；字符串与注释里的字样不算。
-MERGE = re.compile(r"(?:^|[;&|({\n]|\b(?:do|then|else))\s*(?:cd\s+[^;&|]+?&&\s*)?(?:\S*python\S*\s+(?:-\S+\s+)*-m\s+shiftboss(?:\.cli\s+|\.)merge\b|shiftboss\s+merge\b)")
+_SHIFTBOSS_BIN = r"(?:[^\s;&|<>`$()]*[/\\])?shiftboss(?:\.exe)?"
+_PYTHON_BIN = r"[^\s;&|<>`$()]*python[^\s;&|<>`$()]*(?:\s+-[^\s;&|<>`$()]+)*"
+_MERGE_ENTRY = (
+    rf"(?:{_PYTHON_BIN}\s+-m\s+shiftboss(?:\.merge\b|(?:\.cli)?\s+merge\b)"
+    rf"|{_SHIFTBOSS_BIN}\s+merge\b)"
+)
+MERGE = re.compile(
+    rf"(?:^|[;&|({{\n]|\b(?:do|then|else))\s*(?:cd\s+[^;&|]+?&&\s*)?{_MERGE_ENTRY}"
+)
 STANDALONE = re.compile(
-    r"^\s*(?:cd\s+[^;&|<>]+?\s*&&\s*)?shiftboss\s+merge(?:\s+[^;&|<>`$()]*?)?"
+    rf"^\s*(?:cd\s+[^;&|<>]+?\s*&&\s*)?{_MERGE_ENTRY}(?:\s+[^;&|<>`$()]*?)?"
     r"(?:\s+2>&1)?(?:\s*\|\s*tail\s+(?:-n\s*)?-?\d+)?\s*$"
 )
 

@@ -33,9 +33,9 @@ python3 -m venv .venv
 .venv/bin/pip install -e shiftboss
 ```
 
-让 `shiftboss` 命令在 PATH 上可用（激活该虚拟环境，或把 `.venv/bin/shiftboss` 链接到用户已在 PATH 上的目录）；改用户的 shell 配置前先征得同意。
+每个工作区使用各自的 `<项目根的上一级>/.venv/bin/shiftboss` 入口（或在当前会话激活该虚拟环境）；**不要**把 `.venv/bin/shiftboss` 链接到 `~/.local/bin` 等用户全局 `PATH` 目录，以免多项目并存时串用其他工作区的包仓库。改用户的 shell 配置前先征得同意。
 
-核对：在项目根运行 `shiftboss --help` 列出子命令。
+核对：在项目根运行 `../.venv/bin/shiftboss --help`（或激活虚拟环境后 `shiftboss --help`）列出子命令。
 
 ## 3. 项目配置
 
@@ -51,8 +51,8 @@ default = "codex"
 在项目根运行（会在项目旁建 `<项目名>.shiftboss/` 家目录，并在项目的 `CLAUDE.md`／`AGENTS.md` 里追加一行指向流程文档；运行前把这两点告诉用户）：
 
 ```bash
-shiftboss init
-shiftboss bootstrap --check
+../.venv/bin/shiftboss init
+../.venv/bin/shiftboss bootstrap --check
 ```
 
 核对：`bootstrap --check` 不报缺项。

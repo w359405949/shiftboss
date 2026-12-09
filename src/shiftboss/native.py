@@ -11,10 +11,22 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).with_name("scripts")
+
+
+def _env_with_entry_bin() -> dict[str, str]:
+    """把当前 Python 解释器所在目录（工作区 `.venv/bin` 或 `Scripts`）置于 `PATH` 最前，
+    让派出的执行方会话在各自窗口内直接解析到本项目的 `shiftboss` 入口，不依赖全局 `PATH`。"""
+    env = os.environ.copy()
+    entry_bin = str(Path(os.path.abspath(sys.executable)).parent)
+    parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    if not parts or parts[0] != entry_bin:
+        env["PATH"] = os.pathsep.join([entry_bin, *[p for p in parts if p != entry_bin]])
+    return env
 
 
 def _command(operation: str) -> list[str]:
@@ -40,7 +52,8 @@ def run(operation: str, fields: list[str]) -> dict:
         with os.fdopen(handle, "wb") as stream:
             stream.write("\0".join(fields).encode("utf-8"))
         proc = subprocess.run([*_command(operation), name], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace")
+                              text=True, encoding="utf-8", errors="replace",
+                              env=_env_with_entry_bin())
     finally:
         os.unlink(name)
     lines = [line for line in proc.stdout.splitlines() if line.strip()]

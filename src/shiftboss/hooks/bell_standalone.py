@@ -15,8 +15,16 @@ import json
 import re
 import sys
 
-BELL = re.compile(r"\bshiftboss(?:\s+|\.)bell\b")
-STANDALONE = re.compile(r"^\s*(?:cd\s+[^;&|<>]+?\s*&&\s*)?shiftboss\s+bell(?:\s+[^;&|<>`$()]*)?\s*$")
+_SHIFTBOSS_BIN = r"(?:[^\s;&|<>`$()]*[/\\])?shiftboss(?:\.exe)?"
+_PYTHON_BIN = r"[^\s;&|<>`$()]*python[^\s;&|<>`$()]*(?:\s+-[^\s;&|<>`$()]+)*"
+_BELL_ENTRY = (
+    rf"(?:{_SHIFTBOSS_BIN}\s+bell\b"
+    rf"|{_PYTHON_BIN}\s+-m\s+shiftboss(?:\.doorbell\b|(?:\.cli)?\s+bell\b))"
+)
+BELL = re.compile(r"\bshiftboss(?:\.exe)?(?:\s+|\.)bell\b|-m\s+shiftboss(?:\.doorbell\b|(?:\.cli)?\s+bell\b)")
+STANDALONE = re.compile(
+    rf"^\s*(?:cd\s+[^;&|<>]+?\s*&&\s*)?{_BELL_ENTRY}(?:\s+[^;&|<>`$()]*)?\s*$"
+)
 MAX_TIMEOUT = 21600000
 
 ADVICE = (

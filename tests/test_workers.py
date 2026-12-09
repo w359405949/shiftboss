@@ -167,6 +167,15 @@ class Native(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "未支持"):
             native.run("no-such-operation", [])
 
+    def test_entry_bin_prepended_to_path_without_dereferencing_venv_symlink(self):
+        fake_venv_python = "/tmp/project-a/.venv/bin/python"
+        with patch.object(native.sys, "executable", fake_venv_python), \
+             patch.dict(os.environ, {"PATH": "/usr/local/bin:/usr/bin"}, clear=False):
+            env = native._env_with_entry_bin()
+        parts = env["PATH"].split(os.pathsep)
+        self.assertEqual(parts[0], str(Path(os.path.abspath(fake_venv_python)).parent))
+        self.assertIn("/usr/bin", parts)
+
 
 if __name__ == "__main__":
     unittest.main()

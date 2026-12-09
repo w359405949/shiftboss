@@ -228,13 +228,35 @@ class AgyDispatcherTests(unittest.TestCase):
                     },
                 )
 
-            # Good agy bell
+            # Good agy bell (bare and project-local .venv/bin/shiftboss / python -m)
             self.assertEqual(
                 check({
                     "CommandLine": "cd /home/w/MMEditor/MMEditor && shiftboss bell --once --ignore-green --heartbeat-minutes 50",
                     "WaitMsBeforeAsync": 500,
                 })["decision"],
                 "allow",
+            )
+            self.assertEqual(
+                check({
+                    "CommandLine": "cd /home/w/AIMT/AIMT && /home/w/AIMT/.venv/bin/shiftboss bell --once --ignore-green --heartbeat-minutes 50",
+                    "WaitMsBeforeAsync": 500,
+                })["decision"],
+                "allow",
+            )
+            self.assertEqual(
+                check({
+                    "CommandLine": "cd /home/w/AIMT/AIMT && /home/w/AIMT/.venv/bin/python -B -m shiftboss.doorbell --once --ignore-green --heartbeat-minutes 50",
+                    "WaitMsBeforeAsync": 500,
+                })["decision"],
+                "allow",
+            )
+            # Project-local bell folded into compound command must still be blocked
+            self.assertEqual(
+                check({
+                    "CommandLine": "/home/w/AIMT/.venv/bin/shiftboss bell --once --ignore-green && echo done",
+                    "WaitMsBeforeAsync": 500,
+                })["decision"],
+                "deny",
             )
             # Bell missing --once
             self.assertEqual(
@@ -271,9 +293,23 @@ class AgyDispatcherTests(unittest.TestCase):
                 check({"CommandLine": "python -m unittest tests.test_x.Case.test_one"})["decision"],
                 "allow",
             )
-            # Compound merge blocked
+            # Standalone project-local merge allowed; compound project-local merge blocked
             self.assertEqual(
-                check({"CommandLine": "shiftboss merge origin/codex/a && shiftboss merge --done a"})["decision"],
+                check({
+                    "CommandLine": "cd /home/w/AIMT/AIMT && /home/w/AIMT/.venv/bin/shiftboss merge origin/codex/a 2>&1 | tail -15",
+                })["decision"],
+                "allow",
+            )
+            self.assertEqual(
+                check({
+                    "CommandLine": "shiftboss merge origin/codex/a && shiftboss merge --done a",
+                })["decision"],
+                "deny",
+            )
+            self.assertEqual(
+                check({
+                    "CommandLine": "/home/w/AIMT/.venv/bin/shiftboss merge origin/codex/a && /home/w/AIMT/.venv/bin/shiftboss merge --done a",
+                })["decision"],
                 "deny",
             )
             # Codex session probing blocked
