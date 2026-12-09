@@ -271,6 +271,49 @@ def _emit_context_refresh(repo: Path, session_id: str, event: str) -> dict:
     }
 
 
+def _detect_interrupted_bell(repo: Path) -> dict | None:
+    """检测服务重启/异常中断导致的后台门铃意外消失（bell-state 为 listening 但监听进程已不在）。"""
+    from shiftboss import doorbell
+    from shiftboss.config import control_dir
+    from shiftboss.inbox import origin_git_dir
+    from shiftboss.state import read_state, write_state
+    try:
+        directory = control_dir(origin_git_dir(repo), repo)
+    except (SystemExit, ValueError, OSError):
+        return None
+    state_path = directory / doorbell.BELL_STATE_NAME
+    bell_state = read_state(state_path)
+    if bell_state.get("status") != "listening":
+        return None
+    bell_file = directory / doorbell.BELL_NAME
+    if doorbell.rival_listeners(bell_file, bell_file, include_current=True):
+        return None
+    dead_pid = bell_state.get("pid")
+    hb = bell_state.get("heartbeat_minutes")
+    hb_val = hb if isinstance(hb, int) and hb >= 0 else 50
+    updated = dict(bell_state, status="interrupted", interrupted_detected_at=datetime.now(timezone.utc).isoformat())
+    try:
+        write_state(state_path, updated)
+    except OSError:
+        pass
+    unread = doorbell.unread_events(bell_file, ignore_green=True)
+    extra = f"；期间未读门铃事件 {len(unread)} 条（最近：{unread[-1]}）" if unread else ""
+    msg = (
+        f"ShiftBoss 会话恢复检测：后台门铃监听（原 PID {dead_pid}，心跳周期 {hb_val} 分钟）"
+        f"在服务重启或会话中断后已停止{extra}。"
+        f"请在本轮结束前使用 `--once --ignore-green --heartbeat-minutes {hb_val}` 重新挂起门铃。"
+    )
+    return {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": msg,
+                }
+            }
+        ]
+    }
+
+
 def handle_pre_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
     if not _in_dispatcher_workspace(repo, payload.get("cwd")):
         return {}
@@ -297,6 +340,10 @@ def handle_pre_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
     # 在首次接管的 PreInvocation 补注一次权威上下文，确保新会话第 1 轮即拿到 PHASE.md 与甲方核心规则。
     if claimed:
         return _emit_context_refresh(repo, session_id, "PreInvocation")
+    if owner == session_id and payload.get("invocationNum", 0) == 0:
+        interrupted = _detect_interrupted_bell(repo)
+        if interrupted is not None:
+            return interrupted
     return {}
 
 

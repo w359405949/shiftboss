@@ -498,6 +498,49 @@ class AgyDispatcherTests(unittest.TestCase):
         self.assertEqual(set(spec.keys()), {"SessionStart", "PreInvocation", "PreToolUse", "PostInvocation", "Stop"})
         self.assertEqual(spec["PreToolUse"][0]["matcher"], "run_command")
 
+    def test_pre_invocation_detects_interrupted_bell_and_preserves_heartbeat_minutes(self) -> None:
+        p1, p2, p3 = self._patch_control()
+        with p1, p2, p3, \
+             mock.patch.object(auto_recover, "launch"), \
+             mock.patch.object(doorbell, "rival_listeners", return_value=[]):
+            state.write_state(self.control / state.DISPATCHER_NAME, {"session": "agy-owner"})
+            agy._remember_claim(self.state_dir, "agy-owner", {"lastUserInput": "之前", "initialNumSteps": 1})
+            state.write_state(
+                self.control / doorbell.BELL_STATE_NAME,
+                {"status": "listening", "pid": 999999, "heartbeat_minutes": 120},
+            )
+            resp = agy.handle_pre_invocation(
+                self.repo,
+                self.state_dir,
+                {
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "agy-owner",
+                    "cwd": str(self.root),
+                    "lastUserInput": "把门铃恢复一下",
+                    "initialNumSteps": 5,
+                    "invocationNum": 0,
+                },
+            )
+            msg = resp["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("会话恢复检测", msg)
+            self.assertIn("--heartbeat-minutes 120", msg)
+            self.assertEqual(state.read_state(self.control / doorbell.BELL_STATE_NAME)["status"], "interrupted")
+
+            # Subsequent PreInvocation in same or next turn before re-arm does not spam duplicate injection
+            second = agy.handle_pre_invocation(
+                self.repo,
+                self.state_dir,
+                {
+                    "hookEventName": "PreInvocation",
+                    "conversationId": "agy-owner",
+                    "cwd": str(self.root),
+                    "lastUserInput": "把门铃恢复一下",
+                    "initialNumSteps": 6,
+                    "invocationNum": 0,
+                },
+            )
+            self.assertEqual(second, {})
+
 
 if __name__ == "__main__":
     unittest.main()
