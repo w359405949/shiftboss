@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from collections import Counter
@@ -17,16 +18,49 @@ from shiftboss.paths import project_root
 
 BRIEF_NAME = "BRIEF.md"
 _DEFAULT_CONTROL_DIR = config.control_dir
+_DECISION_LINE_RE = re.compile(r"^- ([DEP]\d+)｜([^｜]+)｜(.+)$")
+_OPTION_SPLIT_RE = re.compile(r"；(?=\d+\)\s)")
+
+
+def format_brief_markdown(text: str) -> str:
+    """将紧凑 CLI 简报排版为适合编辑器与 CommonMark 预览阅读的 `BRIEF.md`：
+    1. 每个顶层 `【…】` 小节前留一行空行，避免被上一节的 `- …` 列表懒续行吞并或相邻小节挤成一段；
+    2. 带多选项的待决事项拆为缩进子列表，避免单行过长难读。"""
+    out: list[str] = []
+    for raw in text.rstrip().splitlines():
+        line = raw.rstrip()
+        if not line:
+            if out and out[-1] != "":
+                out.append("")
+            continue
+        if line.startswith("【") and out and out[-1] != "":
+            out.append("")
+        match = _DECISION_LINE_RE.match(line)
+        if match:
+            ident, asked, rest = match.groups()
+            parts = rest.split("｜")
+            if len(parts) >= 2 and re.match(r"^1\)\s", parts[1]):
+                question = parts[0]
+                options = _OPTION_SPLIT_RE.split(parts[1])
+                tail = f"｜{'｜'.join(parts[2:])}" if len(parts) > 2 else ""
+                out.append(f"- **{ident}**｜{asked}｜{question}{tail}")
+                for opt in options:
+                    out.append(f"  - {opt.strip()}")
+                continue
+        out.append(line)
+    while out and out[-1] == "":
+        out.pop()
+    return ("\n".join(out) + "\n") if out else ""
 
 
 def write_brief_file(git_dir: Path, repo: Path, text: str) -> Path | None:
-    """将完整简报原子写入控制目录 `BRIEF.md`，作为各 CLI 的统一文件兜底；虚拟测试远端不落盘。"""
+    """将完整简报按 Markdown 排版原子写入控制目录 `BRIEF.md`，作为各 CLI 的统一文件兜底；虚拟测试远端不落盘。"""
     if config.control_dir is _DEFAULT_CONTROL_DIR and not git_dir.exists():
         return None
     directory = config.control_dir(git_dir, repo)
     path = directory / BRIEF_NAME
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
+    tmp.write_text(format_brief_markdown(text), encoding="utf-8")
     tmp.replace(path)
     return path
 
@@ -51,6 +85,9 @@ def bell_lines() -> list[str]:
         lines = [f"- 监听｜在｜固定心跳 {clock(due)}" if due is not None else "- 监听｜在｜心跳关闭"]
     else:
         lines = ["- 监听｜不在｜需重挂"]
+    unread = doorbell.unread_events(path, ignore_green=True)
+    if unread:
+        lines.append(f"- 未读事件｜{len(unread)} 条｜最近：{unread[-1]}")
     return lines
 
 

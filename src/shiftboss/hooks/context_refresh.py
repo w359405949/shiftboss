@@ -16,9 +16,20 @@ from shiftboss.hooks.auto_recover import authorized
 from shiftboss.state import read_state, write_state
 
 MODULE = "shiftboss.hooks.context_refresh"
+CONTEXT_NAME = "CONTEXT.md"
 MAX_BYTES = 36_000
 DOCUMENT_BYTES = 256_000
 WORKFLOW_SECTIONS = ("2.1", "3.5", "3.7", "3.0", "5.1", "2.0", "4.3")
+
+
+def write_context_file(directory: Path, context: str) -> Path:
+    """将刷新后的完整上下文原子落盘到 `control/CONTEXT.md`，作为不支持钩子注入或截断上限较小的 CLI 的统一兜底文件。"""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / CONTEXT_NAME
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(context.rstrip() + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 def section(text: str, number: str) -> str | None:
@@ -137,8 +148,10 @@ def refresh(repo: Path, payload: dict) -> dict | None:
     from shiftboss.inbox import origin_git_dir
     directory = control_dir(origin_git_dir(repo), repo)
     context, record = build(repo, directory)
+    context_path = write_context_file(directory, context)
     record.update(event="SessionStart", source=payload["source"], session=payload["session_id"],
-                  at=datetime.now(timezone.utc).isoformat(), status="emitted")
+                  at=datetime.now(timezone.utc).isoformat(), status="emitted",
+                  contextFile=str(context_path))
     write_state(directory / "context-refresh.json", record)
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}
 
@@ -168,10 +181,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--install-hooks", type=Path)
+    parser.add_argument("--write-only", action="store_true",
+                        help="直接按当前现场刷新并写入 control/CONTEXT.md 与 context-refresh.json，供任意 CLI 手动兜底")
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     if args.install_hooks:
         print("已安装上下文恢复钩子。" if install(repo, args.install_hooks) else "上下文恢复钩子已是当前配置。")
+        return 0
+    if args.write_only:
+        from shiftboss.config import control_dir
+        from shiftboss.inbox import origin_git_dir
+        directory = control_dir(origin_git_dir(repo), repo)
+        context, record = build(repo, directory)
+        context_path = write_context_file(directory, context)
+        record.update(event="manual", source="write-only", at=datetime.now(timezone.utc).isoformat(),
+                      status="written", contextFile=str(context_path))
+        write_state(directory / "context-refresh.json", record)
+        print(context_path)
         return 0
     try:
         payload = json.load(sys.stdin)

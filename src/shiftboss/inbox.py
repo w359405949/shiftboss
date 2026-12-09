@@ -286,6 +286,16 @@ def session_state(name: str, row: dict | None, entry: dict | None,
         return "停着" if not (entry or {}).get("session_id") else "?（台账缺派出时刻）"
     if _later(session_failed_at(entry), sent):
         return "执行中断"
+    if entry and entry.get("copy") and not entry.get("closed"):
+        from shiftboss import config, worker_runtime
+        try:
+            wrapper_fail = worker_runtime.recent_exit_failure(
+                config.control_dir(git_dir), entry.get("copy"), sent
+            )
+        except Exception:
+            wrapper_fail = None
+        if wrapper_fail is not None and not _later(session_parked_at(entry), sent):
+            return "执行中断"
     pushed = last_push(git_dir, name)
     # **这里只用会话时间戳做一次拆分，不用它替代 refs 的判断。**
     # 会话最后一次动静**晚于这一轮派出时刻**、而且停在等输入上，
@@ -647,17 +657,24 @@ def status_rows(repo: Path, git_dir: Path):
     return rows, ledger, active, live
 
 
+STATUS_NAME = "STATUS.md"
+
+
+def status_file_path(git_dir: Path, repo: Path | None = None) -> Path:
+    from shiftboss import config
+    return config.control_dir(git_dir, repo) / STATUS_NAME
+
+
 def write_status(repo: Path, git_dir: Path) -> str:
-    """现算「现在什么在跑」，返回那段 markdown。
+    """现算「现在什么在跑」，返回那段 markdown，并在控制目录原子落盘 `STATUS.md`。
 
     **每一格都是派生的**（任务书表头 ＋ origin 的分支 ＋ 副本当前 HEAD），
     所以**这份东西不进 git**：文件永远是写入时刻的，进了 git 就是一份带时间戳的
     过期断言——2026-09-01 它还写着某个副本拿着三天前就归档了的任务书，
     照它派活会派到正在干活的副本上。
 
-    权威是 stdout（要看就现跑）；另外落一份 `out/STATUS.md` 只为在编辑器里
-    点开方便，`out/` 被 gitignore、且是「唯一可整根删除的目录」，
-    没人会把它当权威。
+    权威是 stdout（要看就现跑）；另外在 `control/STATUS.md` 落一份快照供编辑器直接打开，
+    避免写进项目工作树 `out/` 弄脏未配置 `.gitignore` 的仓库。
 
     **`inbox status` 现算并打印「现在什么在跑」。** 它不写进版本库：
     每一格都是派生的，存成文件就是一份带时间戳的过期断言。
@@ -712,12 +729,13 @@ def write_status(repo: Path, git_dir: Path) -> str:
     from shiftboss.dispatch import sandbox_warnings
     lines_out.extend(sandbox_warnings(ledger))
     text = "\n".join(lines_out)
-    # 只落进 out/：gitignore 掉的、可整根删除的目录。**不要写回 docs/**。
-    target = repo / "out" / "STATUS.md"
+    # 派生快照统一落进控制目录 `control/STATUS.md`，不进项目工作树。
+    target = status_file_path(git_dir, repo)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8", newline="\n")
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    tmp.replace(target)
     return text
-    print(f"写好 {target}（{len(rows)} 份）")
 
 def main(argv: list[str] | None = None) -> int:
     """谁交回了、`ack`、装门铃、现算「什么在跑」
@@ -749,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
         print()
 
     if args.command == "status":
-        # **权威是这里打出来的这一份**，现算的；out/STATUS.md 只是顺手落的副本。
+        # **权威是这里打出来的这一份**，现算的；control/STATUS.md 只是顺手落的副本。
         print(write_status(repo, git_dir))
         return 0
 

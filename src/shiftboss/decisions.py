@@ -58,13 +58,19 @@ def pending(repo: Path | None = None, kind: str = "decide") -> list[dict]:
     return [item for item in load(repo) if item.get("answer") is None and item.get("kind", "decide") == kind]
 
 
+def _format_option(index: int, text: str, recommend: int | None) -> str:
+    clean = text.rstrip()
+    suffix = "（推荐）" if index == recommend and not clean.endswith(("（推荐）", "(推荐)")) else ""
+    return f"{index}) {clean}{suffix}"
+
+
 def summary_lines(items: list[dict]) -> list[str]:
     """状态摘要里每条一行：编号｜登记时间｜问题｜选项（推荐项标出）｜关联任务书。"""
     lines = []
     for item in items:
         cells = [item["id"], item["asked"][5:16].replace("T", " "), item["question"]]
         if item.get("options"):
-            cells.append("；".join(f"{index}) {text}" + ("（推荐）" if index == item.get("recommend") else "")
+            cells.append("；".join(_format_option(index, text, item.get("recommend"))
                                   for index, text in enumerate(item["options"], 1)))
         if item.get("line"):
             cells.append(f"关联 {item['line']}")

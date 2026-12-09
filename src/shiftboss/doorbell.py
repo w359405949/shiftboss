@@ -41,6 +41,8 @@ MODULE = "shiftboss.doorbell"
 # 两种起法都算监听器：`python -m shiftboss.doorbell` 与 `shiftboss bell` 命令。
 LISTENER_MODULES = (MODULE,)
 BELL_NAME = "bell.log"
+BELL_STATE_NAME = "bell-state.json"
+MAX_RING_HISTORY = 20
 
 
 HOOK = r'''"""门铃：执行方 push 完在这里敲一下，好让活着的会话立刻知道，而不用等轮询。
@@ -392,6 +394,61 @@ def write_mark(path: Path, offset: int) -> None:
         pass
 
 
+def bell_state_path(path: Path) -> Path:
+    return path.parent / BELL_STATE_NAME
+
+
+def unread_events(path: Path, *, ignore_green: bool = True) -> list[str]:
+    """只读检查 `bell.log` 游标之后尚未被消费的有效门铃事件（不推进游标）。"""
+    if not path.is_file():
+        return []
+    offset = read_mark(path)
+    try:
+        size = path.stat().st_size
+        if size <= offset:
+            return []
+        with path.open("rb") as handle:
+            handle.seek(offset)
+            blob = handle.read(size - offset)
+    except OSError:
+        return []
+    events = []
+    for raw in blob.decode("utf-8", "replace").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if ignore_green and GREEN.search(line):
+            continue
+        events.append(line)
+    return events
+
+
+def record_bell_state(path: Path, *, ring_entry: dict | None = None, **updates) -> None:
+    """在 `control/bell-state.json` 维护门铃监听状态、游标与最近响铃事件台账，防宿主丢唤醒通知。"""
+    import json
+    state_file = bell_state_path(path)
+    try:
+        existing = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
+        if not isinstance(existing, dict):
+            existing = {}
+    except (OSError, ValueError):
+        existing = {}
+    history = list(existing.get("recent_rings") or [])
+    if ring_entry is not None:
+        history.append(ring_entry)
+        history = history[-MAX_RING_HISTORY:]
+        existing["last_ring"] = ring_entry
+        existing["recent_rings"] = history
+    existing.update(updates)
+    existing["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    try:
+        tmp = state_file.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(state_file)
+    except OSError:
+        pass
+
+
 def ring_ripe_todos(path: Path) -> None:
     """待办条件刚满足时往门铃文件写一行，叫醒派活方去做；每条只敲一次。"""
     from shiftboss import todo
@@ -437,6 +494,18 @@ def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False
         next_heartbeat = None if due is None else time.monotonic() + due - time.time()
         offset = read_mark(path)
         write_mark(path, offset)
+        record_bell_state(
+            path,
+            status="listening",
+            pid=os.getpid(),
+            once=bool(once),
+            ignore_green=bool(ignore_green),
+            heartbeat_minutes=heartbeat_minutes,
+            offset=offset,
+            started_at=datetime.fromtimestamp(started).astimezone().isoformat(timespec="seconds"),
+            next_heartbeat_at=(datetime.fromtimestamp(due).astimezone().isoformat(timespec="seconds")
+                               if due is not None else None),
+        )
         if ready:
             ready()
         while True:
@@ -467,8 +536,21 @@ def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False
                         time.sleep(10)
                         continue
                 say(output.getvalue().rstrip())
+                previous_offset = offset
                 offset = next_offset
                 write_mark(path, offset)
+                record_bell_state(
+                    path,
+                    offset=offset,
+                    ring_entry={
+                        "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                        "pid": os.getpid(),
+                        "offset_before": previous_offset,
+                        "offset_after": offset,
+                        "events": [line.removeprefix("门铃 ").strip()
+                                   for line in event.splitlines() if line.strip()],
+                    },
+                )
                 ring_idle_audit(path)
                 if once:
                     return 0
@@ -479,6 +561,13 @@ def watch(path: Path, heartbeat_minutes: int, fallback: Path, once: bool = False
                 write_mark(path, offset)
             time.sleep(POLL_SECONDS)
     finally:
+        record_bell_state(
+            path,
+            status="idle",
+            pid=os.getpid(),
+            offset=read_mark(path),
+            last_exit_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+        )
         handle.close()
 
 

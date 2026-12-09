@@ -59,6 +59,16 @@ def _dispatcher_owner(repo: Path) -> str | None:
     return owner if isinstance(owner, str) and owner else None
 
 
+def default_state_dir(repo: Path) -> Path:
+    """钩子运行日志、认领历史与简报快照统一收拢进 `control/hooks/agy/`，不再散落到 `.agents/`。"""
+    from shiftboss.config import control_dir
+    from shiftboss.inbox import origin_git_dir
+    try:
+        return control_dir(origin_git_dir(repo), repo) / "hooks" / "agy"
+    except (SystemExit, ValueError, OSError):
+        return (repo.parent / ".agents").resolve()
+
+
 def _claim_file(state_dir: Path) -> Path:
     return state_dir / "shiftboss-agy-claims.json"
 
@@ -240,12 +250,14 @@ def _emit_context_refresh(repo: Path, session_id: str, event: str) -> dict:
     from shiftboss.state import write_state
     directory = control_dir(origin_git_dir(repo), repo)
     context, record = context_refresh.build(repo, directory)
+    context_path = context_refresh.write_context_file(directory, context)
     record.update(
         event=event,
         host="agy",
         session=session_id,
         at=datetime.now(timezone.utc).isoformat(),
         status="emitted",
+        contextFile=str(context_path),
     )
     write_state(directory / "context-refresh.json", record)
     return {
@@ -503,12 +515,12 @@ def hook_spec(repo: Path, state_dir: Path | None = None) -> dict:
 
 
 def install(repo: Path, path: Path) -> bool:
-    """幂等安装到工作区 `.agents/hooks.json`；保留所有无关具名 hook。"""
+    """幂等安装到工作区 `.agents/hooks.json`；保留所有无关具名 hook，运行态默认写入 `control/hooks/agy/`。"""
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(data, dict):
         raise ValueError("hooks.json 顶层必须是对象")
     before = json.dumps(data, sort_keys=True)
-    data[HOOK_NAME] = hook_spec(repo.resolve(), path.resolve().parent)
+    data[HOOK_NAME] = hook_spec(repo.resolve())
     if json.dumps(data, sort_keys=True) == before:
         return False
     _write_json_atomic(path, data)
@@ -526,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
         changed = install(repo, args.install_hooks)
         print("已安装 Antigravity 甲方钩子。" if changed else "Antigravity 甲方钩子已是当前配置。")
         return 0
-    state_dir = (args.state_dir or repo.parent / ".agents").resolve()
+    state_dir = args.state_dir.resolve() if args.state_dir else default_state_dir(repo).resolve()
     try:
         payload = json.load(sys.stdin)
         if not isinstance(payload, dict):

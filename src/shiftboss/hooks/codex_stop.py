@@ -65,6 +65,16 @@ def output_text(value) -> str:
     return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
 
 
+def default_state_dir(repo: Path) -> Path:
+    """Codex Stop 钩子运行记录统一收拢进 `control/hooks/codex/`，不再散落到 `.codex/`。"""
+    from shiftboss.config import control_dir
+    from shiftboss.inbox import origin_git_dir
+    try:
+        return control_dir(origin_git_dir(repo), repo) / "hooks" / "codex"
+    except (SystemExit, ValueError, OSError):
+        return (repo.parent / ".codex").resolve()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
@@ -72,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--session-id")  # Retain compatibility with the local launcher.
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
-    directory = args.state_dir or repo.parent / ".codex"
+    directory = args.state_dir.resolve() if args.state_dir else default_state_dir(repo).resolve()
     payload = {}
     command_output = {}
     try:

@@ -187,9 +187,9 @@ class ParkedTaskGuards(unittest.TestCase):
             with patch("shiftboss.config.control_dir", return_value=control):
                 rendered = self.render_brief(statuses=[])
                 fallback = (control / brief.BRIEF_NAME).read_text(encoding="utf-8")
-                self.assertEqual(fallback, rendered.rstrip() + "\n")
+                self.assertEqual(fallback, brief.format_brief_markdown(rendered))
                 self.assertIn("【时间】", fallback)
-                self.assertIn("【该你处理】", fallback)
+                self.assertIn("\n\n【该你处理】", fallback)
                 with patch("builtins.print", side_effect=BrokenPipeError):
                     self.render_brief(statuses=[])
                 self.assertTrue((control / brief.BRIEF_NAME).is_file())

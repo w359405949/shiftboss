@@ -182,13 +182,16 @@ def launch_tui(copy_win: str, prompt: str, title: str, *,
     曾因此多条线「已派出」却从没开工。等不到进程返回 False，调用方不得记成已派出；不自动重拉
     （起不来多是网络问题，重拉无益）。
     """
-    worker = WORKERS[executor or default_worker()]
+    exec_name = executor or default_worker()
+    worker = WORKERS[exec_name]
+    from shiftboss import config, worker_runtime
     from shiftboss.taskbook import EFFORT_KEY, Taskbook
     book = Taskbook.find(REPO, title)
     effort = book.meta().get(EFFORT_KEY) if book and hasattr(worker, "EFFORTS") else None
     command = (worker.tui_command(copy_win, prompt, resume_id=resume_id, effort=effort) if effort
                else worker.tui_command(copy_win, prompt, resume_id=resume_id))
-    native.launch(command, copy_win, title)
+    wrapped = worker_runtime.wrap_command(config.control_dir(origin_bare(), REPO), copy_win, title, exec_name, command)
+    native.launch(wrapped, copy_win, title)
     for _ in range(LAUNCH_WAIT):
         if tui_alive(copy_win):
             return True
@@ -196,22 +199,30 @@ def launch_tui(copy_win: str, prompt: str, title: str, *,
     return False
 
 
-def launch_output(title: str, attempt: int) -> Path | None:
-    """启动失败时抓取以任务书命名的终端窗口的屏幕输出，存进控制目录；没有 tmux 或窗口时返回 None。"""
+def launch_output(title: str, attempt: int, copy_win: str | None = None) -> Path | None:
+    """启动失败时汇总终端窗口屏幕输出（若有 tmux）与 `control/workers/` 诊断日志，统一存进 `control/launch-failures/`。"""
     import shutil
-    from shiftboss.config import control_dir
-    if not shutil.which("tmux"):
+    from shiftboss import config, worker_runtime
+    ctrl = config.control_dir(origin_bare(), REPO)
+    sections: list[str] = []
+    if copy_win:
+        diag = worker_runtime.format_launch_diagnostics(ctrl, copy_win)
+        if diag:
+            sections.append(diag)
+    if shutil.which("tmux"):
+        windows = subprocess.run(["tmux", "list-windows", "-a", "-F", "#{window_id} #{window_name}"],
+                                 capture_output=True, text=True).stdout.splitlines()
+        ids = [line.split(" ", 1)[0] for line in windows if line.split(" ", 1)[-1] == title]
+        if ids:
+            pane = subprocess.run(["tmux", "capture-pane", "-p", "-S", "-200", "-t", ids[-1]],
+                                  capture_output=True, text=True).stdout.strip()
+            if pane:
+                sections.append(pane)
+    if not sections:
         return None
-    windows = subprocess.run(["tmux", "list-windows", "-a", "-F", "#{window_id} #{window_name}"],
-                             capture_output=True, text=True).stdout.splitlines()
-    ids = [line.split(" ", 1)[0] for line in windows if line.split(" ", 1)[-1] == title]
-    if not ids:
-        return None
-    text = subprocess.run(["tmux", "capture-pane", "-p", "-S", "-200", "-t", ids[-1]],
-                          capture_output=True, text=True).stdout
-    path = control_dir(origin_bare()) / "launch-failures" / f"{title}-{time.strftime('%m%d-%H%M%S')}-{attempt}.log"
+    path = ctrl / "launch-failures" / f"{title}-{time.strftime('%m%d-%H%M%S')}-{attempt}.log"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_text("\n\n".join(sections) + "\n", encoding="utf-8")
     return path
 
 
@@ -284,8 +295,18 @@ def executor_processes():
 
 def copy_processes(copy_win: str) -> list:
     import psutil
+    from shiftboss import config, worker_runtime
     found = []
+    seen_pids: set[int] = set()
+    try:
+        for proc in worker_runtime.live_worker_processes(config.control_dir(origin_bare(), REPO), copy_win):
+            found.append(proc)
+            seen_pids.add(proc.pid)
+    except Exception:
+        pass
     for process in executor_processes():
+        if process.pid in seen_pids:
+            continue
         try:
             argv = process.cmdline()
             # An explicit -C overrides the inherited OS cwd.
@@ -294,6 +315,7 @@ def copy_processes(copy_win: str) -> list:
             directory = directory or process.cwd()
             if same_dir(directory, copy_win):
                 found.append(process)
+                seen_pids.add(process.pid)
         except psutil.NoSuchProcess:
             continue
         except psutil.AccessDenied as exc:
@@ -1320,7 +1342,7 @@ def _main(argv: list[str] | None = None) -> int:
                 time.sleep(LAUNCH_SETTLE)
                 if process_identities(copy_win):
                     break
-            saved = launch_output(args.taskbook, attempt)
+            saved = launch_output(args.taskbook, attempt, copy_win=copy_win)
             close_session(copy_win)
             if attempt < LAUNCH_ATTEMPTS:
                 print(f"  执行方没起来或随即退出（第 {attempt} 次），重试" + (f"；屏幕输出 {saved}" if saved else ""), flush=True)
