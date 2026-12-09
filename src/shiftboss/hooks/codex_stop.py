@@ -22,9 +22,15 @@ def record(directory: Path, payload: dict, stage: str, **details) -> None:
         stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def deliver(directory: Path, payload: dict, response: dict) -> dict:
+def deliver(directory: Path, payload: dict, response: dict, repo: Path | None = None) -> dict:
     response = dict(response)
     text = response["systemMessage"]
+    if repo is not None:
+        from shiftboss import brief, inbox
+        try:
+            brief.write_brief_file(inbox.origin_git_dir(repo), repo, text)
+        except (OSError, SystemExit):
+            pass
     snapshot = directory / "shiftboss-stop-brief.json"
     # There is no host acknowledgement that systemMessage reached the UI.
     # A repeated Stop must return the current brief, even for the same turn.
@@ -97,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             response = json.loads(result.stdout)
             if not isinstance(response, dict) or not isinstance(response.get("systemMessage"), str) or not response["systemMessage"]:
                 raise ValueError("简报命令没有返回完整 systemMessage")
-            response = deliver(directory, payload, response)
+            response = deliver(directory, payload, response, repo=repo)
             record(directory, payload, "completed", has_brief=bool(response.get("systemMessage")),
                    decision=response.get("decision"))
     except subprocess.TimeoutExpired as exc:

@@ -179,6 +179,21 @@ class ParkedTaskGuards(unittest.TestCase):
             self.assertIn("待更新", brief.stale_phase_reason(Path("/tmp/hub.git"), stale) or "")
             self.assertIsNone(brief.stale_phase_reason(Path("/tmp/hub.git"), fresh))
 
+    def test_brief_writes_control_fallback_file_and_tolerates_broken_pipe(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            control = Path(tmp) / "control"
+            control.mkdir()
+            with patch("shiftboss.config.control_dir", return_value=control):
+                rendered = self.render_brief(statuses=[])
+                fallback = (control / brief.BRIEF_NAME).read_text(encoding="utf-8")
+                self.assertEqual(fallback, rendered.rstrip() + "\n")
+                self.assertIn("【时间】", fallback)
+                self.assertIn("【该你处理】", fallback)
+                with patch("builtins.print", side_effect=BrokenPipeError):
+                    self.render_brief(statuses=[])
+                self.assertTrue((control / brief.BRIEF_NAME).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

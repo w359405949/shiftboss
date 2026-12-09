@@ -7,9 +7,8 @@ Antigravity 的 hooks.json 与 Claude Code / Codex 有三处差异：
    - `PreToolUse`：`{"decision": "allow"|"deny", "reason": ...}`
    - `SessionStart`：`{"injectSteps": ...}`
    - `PostInvocation`：`{"injectSteps": [...], "terminationBehavior": ""|"force_continue"}`
-     （在最终回复结束时运行 `show_brief`、落盘快照与纯文本，并在出现新增「该你处理」项时拦停；
-     Antigravity CLI 1.5.x TUI 默认隐藏 `system_message` 且不支持 `metadata.user_markdown`，
-     故放行时不向模型轨迹重复注入 20KB 简报以免膨胀上下文）
+     （在最终回复结束时运行 `show_brief`、落盘 `control/BRIEF.md` 兜底及本地状态快照，并在出现新增「该你处理」项时拦停；
+     Antigravity CLI TUI 不支持直接向用户展示钩子简报，不强求 CLI 输出，放行时不向模型轨迹重复注入简报以免膨胀上下文）
    - `Stop`：`{"decision": "continue"|"allow", "reason": ...}`（作为兜底）
 
 本模块复用现有 ShiftBoss 守卫、上下文刷新、自动恢复与简报逻辑，不复制规则本身。
@@ -341,8 +340,17 @@ def handle_pre_tool_use(repo: Path, payload: dict) -> dict:
     return {"decision": "allow"}
 
 
+def _sync_control_brief(repo: Path, text: str) -> None:
+    """确保控制目录 `BRIEF.md` 同步落盘（作为所有 CLI 的统一文件记录兜底）。"""
+    from shiftboss import brief, inbox
+    try:
+        brief.write_brief_file(inbox.origin_git_dir(repo), repo, text)
+    except (OSError, SystemExit):
+        pass
+
+
 def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
-    """在最终回复（无 tool_calls）结束时，向用户内联展示完整简报或在新增待办时拦停一次。"""
+    """在最终回复（无 tool_calls）结束时，落盘 `control/BRIEF.md` 兜底并在新增待办时拦停一次。"""
     from shiftboss.state import payload_session_id
     session_id = payload_session_id(payload)
     owner = _dispatcher_owner(repo)
@@ -388,6 +396,7 @@ def handle_post_invocation(repo: Path, state_dir: Path, payload: dict) -> dict:
     }
     _write_json_atomic(_snapshot_file(state_dir), snapshot)
     _write_text_atomic(state_dir / "shiftboss-last-brief.txt", text + "\n")
+    _sync_control_brief(repo, text)
     if should_continue:
         reason = str(brief_resp.get("reason") or "收尾前先处理简报「该你处理」项。")
         _record_stop(state_dir, payload, "post_invocation_completed",
@@ -450,6 +459,7 @@ def handle_stop(repo: Path, state_dir: Path, payload: dict) -> dict:
         "brief_rendered": False,
     }
     _write_json_atomic(_snapshot_file(state_dir), snapshot)
+    _sync_control_brief(repo, text)
     if should_continue:
         reason = str(brief_resp.get("reason") or "收尾前先处理简报「该你处理」项。")
         _record_stop(state_dir, payload, "completed", decision="continue", has_brief=True)

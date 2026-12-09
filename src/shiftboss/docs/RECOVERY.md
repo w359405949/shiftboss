@@ -97,7 +97,7 @@ python -m shiftboss.hooks.auto_recover --repo /absolute/project --install-hooks 
 
 ## Stop 简报
 
-Codex Stop 入口使用 `python -B -m shiftboss.hooks.codex_stop --repo <项目> --state-dir <项目hook状态目录>`；已有本地启动器可直接转交该模块，不另留一份简报实现。只处理登记的甲方及其项目目录，同一轮完整简报只显示一次，因待办继续执行时留到最终收尾显示。成功正文不截断；生成超时、非零退出或空/损坏响应必须明确显示失败，不能当作没有待办。`shiftboss-stop-runs.jsonl` 记录收到、投递、完成或失败，完整失败输出保存 `shiftboss-stop-last-error.json`。
+简报分两路输出：所有宿主每次生成简报时统一原子写入控制目录 `BRIEF.md` 作为文件兜底；支持在终端展示钩子 `systemMessage` 的 CLI 同时在终端显示，不支持直接展示的 CLI 不强求终端输出。Codex Stop 入口使用 `python -B -m shiftboss.hooks.codex_stop --repo <项目> --state-dir <项目hook状态目录>`；已有本地启动器可直接转交该模块，不另留一份简报实现。只处理登记的甲方及其项目目录，同一轮完整简报只显示一次，因待办继续执行时留到最终收尾显示。成功正文不截断；生成超时、非零退出或空/损坏响应必须明确显示失败，不能当作没有待办。`shiftboss-stop-runs.jsonl` 记录收到、投递、完成或失败，完整失败输出保存 `shiftboss-stop-last-error.json`。
 
 页面归属和提交祖先的相同读取只在一次简报内复用，下次重新读取；不跨轮缓存执行状态或用旧快照冒充当前结果，不减少页面、原因或待办。此优化只读取已有结果，不启动页面、工具闸、构建或编译。定向回归见 `tests/test_codex_stop_hook.py`、`tests/test_page_summary_reads.py`。
 
@@ -113,7 +113,7 @@ python -B -m shiftboss.hooks.agy --repo /absolute/project --install-hooks /absol
 - `PreInvocation`：在项目根或父目录收到新用户输入时认领 `dispatcher.json`（跳过旧输入重放与门铃前缀，防止后台唤醒误抢派活权），并限频触发 `auto_recover`。
 - `SessionStart`：已认领甲方会话恢复时限频触发 `auto_recover`，并经 `injectSteps` 注入 `context_refresh.build` 现读的规则与现场。
 - `PreToolUse`（`matcher: "run_command"`）：复用 `no_session_probing`、`no_test_suites`（放行在 `shiftboss` 包仓库自身内跑包单测）、`merge_standalone`、`no_package_sync` 及 Antigravity 门铃单条 `--once` 守卫，违规返回 `{"decision": "deny", "reason": ...}`。
-- `PostInvocation`：读取 `transcriptPath` 最近一条 `PLANNER_RESPONSE`；有工具调用时立即跳过，无工具调用（最终回复完毕）时运行 `show_brief`，完整简报原子落盘 `.agents/shiftboss-stop-brief.json` 与 `.agents/shiftboss-last-brief.txt`。若出现新增「该你处理」项且本轮尚未拦停，以 `terminationBehavior: "force_continue"` 注入原因与简报拦停一次；放行时不向模型轨迹重复注入简报（实测 Antigravity CLI 1.5.12 TUI 默认隐藏 `system_message` 且不支持 `metadata.user_markdown`，避免白白膨胀模型上下文）。
+- `PostInvocation`：读取 `transcriptPath` 最近一条 `PLANNER_RESPONSE`；有工具调用时立即跳过，无工具调用（最终回复完毕）时运行 `show_brief`，完整简报统一原子落盘控制目录 `BRIEF.md`（以及 `.agents/shiftboss-stop-brief.json`、`.agents/shiftboss-last-brief.txt`）。若出现新增「该你处理」项且本轮尚未拦停，以 `terminationBehavior: "force_continue"` 注入原因与简报拦停一次；Antigravity TUI 不支持直接向用户显示钩子简报，不强求 CLI 输出，放行时不向模型轨迹重复注入简报以免膨胀模型上下文。
 - `Stop`：作为兜底，若 `PostInvocation` 尚未对当前最终回复渲染简报，则在 `terminationReason == "NO_TOOL_CALL"` 时补跑 `show_brief` 并按需拦停。
 
 Antigravity 会话身份取 `ANTIGRAVITY_CONVERSATION_ID`（已纳入 `shiftboss.state.SESSION_ID_ENV_KEYS`，派生 Codex 乙方与自动合入均清除该环境）。定向回归见 `tests/test_agy_dispatcher_hooks.py`。

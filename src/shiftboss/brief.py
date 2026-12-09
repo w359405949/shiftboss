@@ -1,6 +1,6 @@
-"""派活方每次汇报末尾原样附上的状态摘要。
+"""派活方状态摘要：支持 CLI 输出与控制目录 `BRIEF.md` 文件兜底两路记录。
 
-Stop 钩子（`shiftboss.hooks.show_brief`）在每次回复结束时现算并显示给用户。
+能展示钩子输出的 CLI 直接显示 `shiftboss brief`；不支持直接展示的 CLI 不强求终端输出，统一由控制目录 `BRIEF.md` 原子落盘兜底。
 """
 from __future__ import annotations
 
@@ -14,6 +14,21 @@ import psutil
 
 from shiftboss import config, decisions, doorbell, inbox, phase, delivery_progress
 from shiftboss.paths import project_root
+
+BRIEF_NAME = "BRIEF.md"
+_DEFAULT_CONTROL_DIR = config.control_dir
+
+
+def write_brief_file(git_dir: Path, repo: Path, text: str) -> Path | None:
+    """将完整简报原子写入控制目录 `BRIEF.md`，作为各 CLI 的统一文件兜底；虚拟测试远端不落盘。"""
+    if config.control_dir is _DEFAULT_CONTROL_DIR and not git_dir.exists():
+        return None
+    directory = config.control_dir(git_dir, repo)
+    path = directory / BRIEF_NAME
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 
@@ -561,10 +576,17 @@ def main(argv: list[str] | None = None) -> int:
                        running_count=len(running) if config.automation("verify", repo) else None,
                        phase_stale=stale_phase_for(git_dir))
     items += progress_actions
-    print(f"【时间】{datetime.now():%Y-%m-%d %H:%M}")
-    # 该你处理放在最前：派活方每次收尾前据此逐项处理，钩子也据此拦下收尾。
-    print(f"【该你处理】{'；'.join(items)}" if items else "【该你处理】：无")
-    print("\n".join(out))
+    header = [
+        f"【时间】{datetime.now():%Y-%m-%d %H:%M}",
+        # 该你处理放在最前：派活方每次收尾前据此逐项处理，钩子也据此拦下收尾。
+        f"【该你处理】{'；'.join(items)}" if items else "【该你处理】：无",
+    ]
+    text = "\n".join([*header, *out])
+    write_brief_file(git_dir, repo, text)
+    try:
+        print(text)
+    except BrokenPipeError:
+        pass
     return 0
 
 

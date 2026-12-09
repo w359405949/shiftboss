@@ -45,6 +45,7 @@ class CodexStopHook(unittest.TestCase):
         next_turn, _ = self.run_hook(result, payload={**self.payload, 'turn_id': 'turn-two'})
         self.assertEqual(next_turn['systemMessage'], text)
         self.assertEqual(json.loads((self.directory / 'shiftboss-stop-brief.json').read_text())['brief'], text)
+        self.assertEqual((self.directory / 'BRIEF.md').read_text(encoding='utf-8'), text.rstrip() + '\n')
 
     def test_block_keeps_full_snapshot_until_final_stop(self):
         response, _ = self.run_hook(self.result({'systemMessage': '完整简报', 'decision': 'block', 'reason': '处理事项'}))

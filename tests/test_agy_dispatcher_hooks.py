@@ -328,6 +328,7 @@ class AgyDispatcherTests(unittest.TestCase):
 
             snapshot = json.loads((self.state_dir / "shiftboss-stop-brief.json").read_text(encoding="utf-8"))
             self.assertEqual(snapshot["brief"], "【该你处理】可派 1")
+            self.assertEqual((self.control / "BRIEF.md").read_text(encoding="utf-8"), "【该你处理】可派 1\n")
 
     def test_post_invocation_renders_brief_on_final_reply_and_skips_tool_steps(self) -> None:
         p1, p2, p3 = self._patch_control()
@@ -380,6 +381,7 @@ class AgyDispatcherTests(unittest.TestCase):
                 )
             self.assertEqual(rendered, {})
             self.assertIn("【时间】2026-11-26", (self.state_dir / "shiftboss-last-brief.txt").read_text(encoding="utf-8"))
+            self.assertIn("【时间】2026-11-26", (self.control / "BRIEF.md").read_text(encoding="utf-8"))
 
             # Subsequent Stop for the same step does not re-run show_brief
             with mock.patch.object(agy.subprocess, "run") as stop_run:
