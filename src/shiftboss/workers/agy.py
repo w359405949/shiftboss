@@ -35,6 +35,9 @@ CAN_QUEUE = False
 # 起来先登录，会话记录要等登录完、第一轮开始才写；恢复也可能换成新会话号。
 SESSION_WAIT = 180
 SKIP_PERMISSIONS = "--dangerously-skip-permissions"
+# 乙方模型显式经 `--model` 给定，不跟随 agy 自身的默认模型；项目可在 `shiftboss.toml` 的
+# `[workers] agy_model` 改写（取值见 `agy models`）。
+DEFAULT_MODEL = "gemini-4-carbon-high"
 REPLY_STEP, DONE_STATUS = 15, 3
 MODEL_NAME = re.compile(rb"(?:gemini|claude|gpt)[\w.\-]{2,60}")
 
@@ -50,9 +53,19 @@ def resolve_agy() -> Path:
     raise SystemExit("找不到 agy.exe：查过 %LOCALAPPDATA%/agy/bin/agy.exe 与 PATH。")
 
 
+def model() -> str:
+    """乙方会话使用的模型：`[workers] agy_model`，缺省 `DEFAULT_MODEL`。"""
+    try:
+        from shiftboss.config import _get
+        value = _get("workers", "agy_model", DEFAULT_MODEL)
+    except (OSError, ValueError, SystemExit):
+        value = DEFAULT_MODEL
+    return str(value or DEFAULT_MODEL)
+
+
 def tui_command(copy: str, prompt: str, *, resume_id: str | None = None) -> list[str]:
-    """工作目录由启动方设为副本；agy 没有 `-C`。"""
-    return ([str(resolve_agy()), SKIP_PERMISSIONS]
+    """工作目录由启动方设为副本；agy 没有 `-C`。新开与恢复都显式带 `--model`。"""
+    return ([str(resolve_agy()), SKIP_PERMISSIONS, "--model", model()]
             + (["--conversation", resume_id] if resume_id else []) + ["-i", prompt])
 
 

@@ -82,6 +82,20 @@ class Workers(unittest.TestCase):
                 self.assertEqual(codex.rollout_of("worker"), worker)
                 self.assertIsNone(codex.rollout_of("boss"))
 
+    def test_agy_command_pins_model_for_new_and_resumed_sessions(self):
+        agy = WORKERS["agy"]
+        with patch.object(agy, "resolve_agy", return_value=Path("/bin/agy")):
+            with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: d):
+                for resume_id in (None, "worker-session"):
+                    command = agy.tui_command("/tmp/copy", "按合同交付", resume_id=resume_id)
+                    self.assertEqual(command[command.index("--model") + 1], agy.DEFAULT_MODEL)
+                    self.assertTrue(agy.configured(command))
+                    self.assertEqual(command[-2:], ["-i", "按合同交付"])
+            self.assertEqual(agy.DEFAULT_MODEL, "gemini-4-carbon-high")
+            with patch("shiftboss.config._get", return_value="gemini-4-carbon-medium"):
+                command = agy.tui_command("/tmp/copy", "x")
+                self.assertEqual(command[command.index("--model") + 1], "gemini-4-carbon-medium")
+
     def test_builtin_workers_implement_interface(self):
         self.assertEqual(set(WORKERS) >= {"codex", "agy", "omp"}, True)
         for name, worker in WORKERS.items():

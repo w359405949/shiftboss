@@ -94,6 +94,7 @@ catalog = "project/derived-artifacts.json"   # 生产端产物清单
 
 [workers]
 default = "codex"                       # 任务书没写执行方时派给谁
+# agy_model = "gemini-4-carbon-high"    # agy 乙方启动时传的 --model；缺省即此值，不跟随 agy 自身默认
 
 [merge]
 js_module_prefixes = ["engine/"]        # 合并时按 ES 模块检查语法的路径前缀
