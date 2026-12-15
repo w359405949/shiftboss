@@ -37,7 +37,7 @@ SESSION_WAIT = 180
 SKIP_PERMISSIONS = "--dangerously-skip-permissions"
 # 乙方模型显式经 `--model` 给定，不跟随 agy 自身的默认模型；项目可在 `shiftboss.toml` 的
 # `[workers] agy_model` 改写（取值见 `agy models`）。
-DEFAULT_MODEL = "gemini-4-carbon-high"
+DEFAULT_MODEL = "gemini-4-neon-high"
 REPLY_STEP, DONE_STATUS = 15, 3
 MODEL_NAME = re.compile(rb"(?:gemini|claude|gpt)[\w.\-]{2,60}")
 
@@ -139,11 +139,17 @@ def parked_at(session_id: str | None) -> str | None:
 
 
 def model_of(session_id: str | None) -> str | None:
-    """实际使用的模型；带档位的写法（如 `gemini-3.8-flash-high`）优先。"""
+    """实际使用的模型：会话元数据里出现派活时 `--model` 给定的值即取它；否则取带档位的最长写法。
+
+    元数据里还混有模型清单与辅助模型名（如 `gemini-4-hydrogen-tiered-xhigh`），单取最长会认错。
+    """
     names = []
     for table in ("executor_metadata", "gen_metadata"):
         for (blob,) in _query(session_id, f"select data from {table} order by idx desc limit 1"):
             names += [m.decode("ascii") for m in MODEL_NAME.findall(blob or b"")]
+    pinned = model()
+    if pinned in names:
+        return pinned
     return max(names, key=len) if names else None
 
 
