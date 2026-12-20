@@ -127,7 +127,7 @@ def check_worker_rows(ctx: HeartbeatContext, report: HeartbeatReport) -> None:
                 "action": f"shiftboss dispatch {name} --recover -m '请完成验证、delivery.md、commit 并 push'",
             })
             continue
-        if pushed.startswith("可核对"):
+        if pushed.startswith("可核对") or (state == "停着" and pushed.startswith("进行中")):
             report.review_ready.append({
                 "task": name,
                 "copy": copy_name,
