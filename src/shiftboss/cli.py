@@ -24,6 +24,7 @@ COMMANDS = {
     "check": "check",       # 执行方推送前：与合并同一套快速检查
     "bell": "doorbell",
     "recover": "recover",
+    "worker-heartbeat": "worker_heartbeat",  # 在途任务 10 分钟乙方工作状态专项检查（与长周期业务巡检解耦）
     "regen": "regen",
     "verify": "verify",
     "patrol": "patrol",     # 常驻巡检：逐页扫全部页面，查到一页红敲一次门铃
