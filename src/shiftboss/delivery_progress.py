@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import lru_cache
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -24,10 +25,22 @@ def _git(git_dir: Path, *args: str) -> str:
     return result.stdout
 
 
+def _is_rfc_delivery(git_dir: Path, commit: str, delivery_path: str) -> bool:
+    meta_path = delivery_path.removesuffix("delivery.md") + "meta.json"
+    try:
+        raw = _git(git_dir, "show", f"{commit}:{meta_path}")
+        meta = json.loads(raw)
+    except (ValueError, json.JSONDecodeError):
+        return False
+    return isinstance(meta, dict) and meta.get("子类型") == "rfc"
+
+
 def _report_count(git_dir: Path, commit: str, paths: set[str]) -> int:
     scaffold = SCAFFOLD_DELIVERY.split()
     count = 0
     for path in paths:
+        if _is_rfc_delivery(git_dir, commit, path):
+            continue
         content = _git(git_dir, 'show', f'{commit}:{path}').split()
         if content and content != scaffold:
             count += 1

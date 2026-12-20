@@ -36,6 +36,7 @@ from pathlib import Path
 
 META = "meta.json"
 CONTRACT = "contract.md"
+DRAFT = "draft.md"
 ROUNDS = "rounds.md"
 DELIVERY = "delivery.md"
 
@@ -434,10 +435,23 @@ def new(repo: Path, name: str, *, copy: str = "", kind: str, branch: str = "") -
     (directory / META).write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     contract = (template / CONTRACT).read_text(encoding="utf-8").replace("{name}", name)
     (directory / CONTRACT).write_text(contract, encoding="utf-8")
+    created = [META, CONTRACT]
+    if (template / DRAFT).is_file():
+        draft = (template / DRAFT).read_text(encoding="utf-8").replace("{name}", name)
+        (directory / DRAFT).write_text(draft, encoding="utf-8")
+        created.append(DRAFT)
     (directory / ROUNDS).write_text(SCAFFOLD_ROUNDS, encoding="utf-8")
-    (directory / DELIVERY).write_text(SCAFFOLD_DELIVERY, encoding="utf-8")
+    created.append(ROUNDS)
+    delivery_tpl = template / DELIVERY
+    delivery_text = (
+        delivery_tpl.read_text(encoding="utf-8").replace("{name}", name)
+        if delivery_tpl.is_file()
+        else SCAFFOLD_DELIVERY
+    )
+    (directory / DELIVERY).write_text(delivery_text, encoding="utf-8")
+    created.append(DELIVERY)
     key = KEYS / f"{kind}.md"
-    return (f"已按「{kind}」建 {PLANS_DIR}/{name}/：{META} / {CONTRACT} / {ROUNDS} / {DELIVERY}\n"
+    return (f"已按「{kind}」建 {PLANS_DIR}/{name}/：{' / '.join(created)}\n"
             f"状态是「编写中」——写完合同再改成「待派」才派得出去。"
             + (f"\n参考答案（只给派活方，不进仓库）：{key}" if key.is_file() else ""))
 
@@ -564,7 +578,7 @@ def main(argv=None) -> int:
                     help="new：子类型（shiftboss/templates/ 下的目录名）；见 TEMPLATE.md 开头那张表")
     ap.add_argument("--apply", action="store_true", help="migrate：真切；不加只打印怎么切")
     ap.add_argument("--checks", action="store_true", help="show：列出交付快检与本任务允许的专项检查")
-    ap.add_argument("--file", choices=["contract", "rounds", "delivery"], default=None,
+    ap.add_argument("--file", choices=["contract", "draft", "rounds", "delivery"], default=None,
                     help="show：打印该文件全文；在办与归档都按名字找到，引用处只写任务书名")
     args = ap.parse_args(argv)
     repo = project_root()
@@ -646,7 +660,12 @@ def main(argv=None) -> int:
             print(f"{book.name} 是单文件布局：{book.path.relative_to(repo)}")
             print(book.path.read_text(encoding="utf-8"))
             return 0
-        file = book.path / {"contract": "contract.md", "rounds": ROUNDS, "delivery": "delivery.md"}[args.file]
+        file = book.path / {
+            "contract": CONTRACT,
+            "draft": DRAFT,
+            "rounds": ROUNDS,
+            "delivery": DELIVERY,
+        }[args.file]
         print(f"# {file.relative_to(repo)}")
         print(file.read_text(encoding="utf-8") if file.exists() else "（无此文件）")
         return 0
