@@ -37,6 +37,7 @@ from pathlib import Path
 META = "meta.json"
 CONTRACT = "contract.md"
 DRAFT = "draft.md"
+PROOF = "proof.lean"
 ROUNDS = "rounds.md"
 DELIVERY = "delivery.md"
 
@@ -578,7 +579,7 @@ def main(argv=None) -> int:
                     help="new：子类型（shiftboss/templates/ 下的目录名）；见 TEMPLATE.md 开头那张表")
     ap.add_argument("--apply", action="store_true", help="migrate：真切；不加只打印怎么切")
     ap.add_argument("--checks", action="store_true", help="show：列出交付快检与本任务允许的专项检查")
-    ap.add_argument("--file", choices=["contract", "draft", "rounds", "delivery"], default=None,
+    ap.add_argument("--file", choices=["contract", "draft", "proof", "rounds", "delivery"], default=None,
                     help="show：打印该文件全文；在办与归档都按名字找到，引用处只写任务书名")
     args = ap.parse_args(argv)
     repo = project_root()
@@ -663,6 +664,7 @@ def main(argv=None) -> int:
         file = book.path / {
             "contract": CONTRACT,
             "draft": DRAFT,
+            "proof": PROOF,
             "rounds": ROUNDS,
             "delivery": DELIVERY,
         }[args.file]
