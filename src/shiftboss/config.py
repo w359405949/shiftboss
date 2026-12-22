@@ -242,6 +242,12 @@ def default_worker(root: Path | None = None) -> str:
     return _get("workers", "default", "codex", root)
 
 
+def reviewer_worker(root: Path | None = None) -> str | None:
+    """独立审核执行方：`[workers] reviewer`，未配时返回 None（沿用 default_worker）。"""
+    value = _get("workers", "reviewer", None, root)
+    return str(value).strip() if isinstance(value, str) and value.strip() else None
+
+
 HUB_NAME = "hub.git"
 VERIFICATION_NAME = "verification"  # 控制目录下常驻验证的状态目录
 

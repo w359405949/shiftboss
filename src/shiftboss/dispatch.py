@@ -167,9 +167,20 @@ def keeps_going(mode: str | None) -> bool:
 
 
 def executor_of(value: str | None) -> str:
-    """任务书 `执行方` 与台账 `executor` 的归一：以某个执行方名开头的归它，其余（含缺省）归缺省执行方。"""
+    """任务书 `执行方` 与台账 `executor` 的归一：以某个执行方名开头的归它（长名优先），其余（含缺省）归缺省执行方。"""
     text = str(value or "").strip().lower()
-    return next((name for name in WORKERS if text.startswith(name)), default_worker())
+    return next((name for name in sorted(WORKERS, key=len, reverse=True) if text.startswith(name)),
+                default_worker())
+
+
+def _default_executor_for(cells: dict | None = None) -> str:
+    """未显式传 `--executor` 时的默认执行方：`rfc`/核对任务优先走 `[workers] reviewer`，其余走默认执行方。"""
+    if cells and (cells.get("子类型") == "rfc" or cells.get("类别") == "核对"):
+        from shiftboss import config
+        reviewer = config.reviewer_worker()
+        if reviewer and reviewer in WORKERS:
+            return reviewer
+    return default_worker()
 
 
 LAUNCH_WAIT = 60
@@ -695,8 +706,9 @@ def unquoted_user_claims(contract: str) -> list[str]:
 
 
 def copy_pool(copy_win: str) -> str:
-    """副本属于哪个执行方的池：目录名 `<执行方名><序号>`；认不出的归缺省执行方。"""
-    match = re.fullmatch(r"(" + "|".join(map(re.escape, WORKERS)) + r")\d+", Path(copy_win).name)
+    """副本属于哪个执行方的池：目录名 `<执行方名><序号>`（长名优先）；认不出的归缺省执行方。"""
+    names = sorted(WORKERS, key=len, reverse=True)
+    match = re.fullmatch(r"(" + "|".join(map(re.escape, names)) + r")\d+", Path(copy_win).name)
     return match[1] if match else default_worker()
 
 
@@ -914,8 +926,9 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quota", type=int, metavar="N",
                     help="设配额并自动补齐工作副本（0＝不分配，不新增副本）。"
                          "这是棘轮，只拦新派，不动正在跑的。")
-    ap.add_argument("--executor", choices=EXECUTORS, default=default_worker(),
-                    help="本轮的执行方（缺省 codex）；与表头副本不在同一池时自动换到该执行方的空闲副本。"
+    ap.add_argument("--executor", choices=EXECUTORS, default=None,
+                    help="本轮的执行方（缺省：rfc／核对任务优先走 [workers] reviewer，其余走 [workers] default）；"
+                         "与表头副本不在同一池时自动换到该执行方的空闲副本。"
                          "也是 --quota 作用的执行方。--recover 沿用台账里的执行方。")
     args = ap.parse_args(argv)
 
@@ -949,18 +962,19 @@ def _main(argv: list[str] | None = None) -> int:
               "内容带反引号/反斜杠/$ 时改用 -F <文件>，不要走 -m。")
 
     if args.quota is not None:
+        target_executor = args.executor or default_worker()
         try:
-            live = active_lines(load_sessions(), args.executor)
-            ready = write_quota(args.quota, check=args.dry_run, executor=args.executor)
+            live = active_lines(load_sessions(), target_executor)
+            ready = write_quota(args.quota, check=args.dry_run, executor=target_executor)
             if args.dry_run:
                 print("--dry-run，配额未修改。")
                 return 0 if ready else 1
-            cap = read_quota(args.executor)
+            cap = read_quota(target_executor)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) else str(exc)
             print(f"副本准备失败，配额未修改：{detail}")
             return 1
-        print(f"{args.executor} 同时最多 {cap} 条线（0＝未分配）；现在有 {len(live)} 条："
+        print(f"{target_executor} 同时最多 {cap} 条线（0＝未分配）；现在有 {len(live)} 条："
               f"{'、'.join(sorted(live)) or '（无）'}")
         return 0
     if not args.taskbook:
@@ -988,10 +1002,11 @@ def _main(argv: list[str] | None = None) -> int:
     branch = cells.get("分支", "")
     status = cells.get("调度状态", "")
     # 表头没写副本：首派时从执行方的池里分一个空闲的，随本轮交代一并写回表头。
+    target_executor = args.executor or _default_executor_for(cells)
     assigned_copy = ""
     if not copy_win and not args.close and not args.recover:
         try:
-            copy_win = assigned_copy = free_copy(args.executor, load_sessions())
+            copy_win = assigned_copy = free_copy(target_executor, load_sessions())
         except ValueError as exc:
             print(exc)
             return 2
@@ -1081,8 +1096,8 @@ def _main(argv: list[str] | None = None) -> int:
         close_line(args.taskbook, copy_win, ledger)
         return 0
 
-    # 执行方按轮定：恢复沿用台账里那一轮的，其余取本次参数；副本不在该执行方的池里就换一个空闲的。
-    executor = executor_of(entry.get("executor")) if args.recover else args.executor
+    # 执行方按轮定：恢复沿用台账里那一轮的，其余取本次参数（未显式指定时 rfc/核对自动走独立审核员）；副本不在池里就换空闲的。
+    executor = executor_of(entry.get("executor")) if args.recover else target_executor
     new_copy = assigned_copy
     # 副本已被别的线占用（本线关过、副本转给了别人）也换空闲副本；旧副本归对方，不查它。
     holder = next((n for n, e in ledger.items() if n != args.taskbook and not e.get("closed")

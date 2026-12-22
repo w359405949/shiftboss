@@ -63,9 +63,10 @@ def model() -> str:
     return str(value or DEFAULT_MODEL)
 
 
-def tui_command(copy: str, prompt: str, *, resume_id: str | None = None) -> list[str]:
+def tui_command(copy: str, prompt: str, *, resume_id: str | None = None,
+                model_name: str | None = None) -> list[str]:
     """工作目录由启动方设为副本；agy 没有 `-C`。新开与恢复都显式带 `--model`。"""
-    return ([str(resolve_agy()), SKIP_PERMISSIONS, "--model", model()]
+    return ([str(resolve_agy()), SKIP_PERMISSIONS, "--model", model_name or model()]
             + (["--conversation", resume_id] if resume_id else []) + ["-i", prompt])
 
 
@@ -138,7 +139,7 @@ def parked_at(session_id: str | None) -> str | None:
     return datetime.datetime.fromtimestamp(stamp).astimezone().isoformat(timespec="seconds")
 
 
-def model_of(session_id: str | None) -> str | None:
+def model_of(session_id: str | None, *, pinned: str | None = None) -> str | None:
     """实际使用的模型：会话元数据里出现派活时 `--model` 给定的值即取它；否则取带档位的最长写法。
 
     元数据里还混有模型清单与辅助模型名（如 `gemini-4-hydrogen-tiered-xhigh`），单取最长会认错。
@@ -147,9 +148,9 @@ def model_of(session_id: str | None) -> str | None:
     for table in ("executor_metadata", "gen_metadata"):
         for (blob,) in _query(session_id, f"select data from {table} order by idx desc limit 1"):
             names += [m.decode("ascii") for m in MODEL_NAME.findall(blob or b"")]
-    pinned = model()
-    if pinned in names:
-        return pinned
+    target = pinned or model()
+    if target in names:
+        return target
     return max(names, key=len) if names else None
 
 

@@ -96,17 +96,48 @@ class Workers(unittest.TestCase):
                 command = agy.tui_command("/tmp/copy", "x")
                 self.assertEqual(command[command.index("--model") + 1], "gemini-4-neon-medium")
 
+    def test_agy_opus_command_pins_opus_model_independently(self):
+        opus = WORKERS["agy_opus"]
+        agy = WORKERS["agy"]
+        with patch.object(agy, "resolve_agy", return_value=Path("/bin/agy")):
+            with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: d):
+                for resume_id in (None, "reviewer-session"):
+                    command = opus.tui_command("/tmp/copy", "请独立审查", resume_id=resume_id)
+                    self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-high")
+                    self.assertTrue(opus.configured(command))
+                    self.assertEqual(command[-2:], ["-i", "请独立审查"])
+            with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: (
+                "claude-opus-5-5-medium" if k == "agy_opus_model" else d
+            )):
+                command = opus.tui_command("/tmp/copy", "x")
+                self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-medium")
+
     def test_builtin_workers_implement_interface(self):
-        self.assertEqual(set(WORKERS) >= {"codex", "agy", "omp"}, True)
+        self.assertEqual(set(WORKERS) >= {"codex", "agy", "agy_opus", "omp"}, True)
         for name, worker in WORKERS.items():
             missing = [attr for attr in INTERFACE if not hasattr(worker, attr)]
             self.assertEqual(missing, [], name)
 
-    def test_executor_of_falls_back_to_default(self):
+    def test_executor_of_and_copy_pool_distinguish_prefix_names(self):
         self.assertEqual(dispatch.executor_of("agy (gemini)"), "agy")
+        self.assertEqual(dispatch.executor_of("agy_opus"), "agy_opus")
+        self.assertEqual(dispatch.executor_of("agy_opus (claude-opus-5-5-high)"), "agy_opus")
         self.assertEqual(dispatch.executor_of("OMP"), "omp")
         self.assertEqual(dispatch.executor_of(None), dispatch.default_worker())
         self.assertEqual(dispatch.executor_of("未知执行方"), dispatch.default_worker())
+        self.assertEqual(dispatch.copy_pool("/tmp/AIMT.shiftboss/agy1"), "agy")
+        self.assertEqual(dispatch.copy_pool("/tmp/AIMT.shiftboss/agy_opus1"), "agy_opus")
+
+    def test_default_executor_routes_rfc_and_review_to_reviewer_worker(self):
+        with (patch("shiftboss.config.reviewer_worker", return_value="agy_opus"),
+              patch.object(dispatch, "default_worker", return_value="agy")):
+            self.assertEqual(dispatch._default_executor_for({"子类型": "rfc", "类别": "架构"}), "agy_opus")
+            self.assertEqual(dispatch._default_executor_for({"子类型": "sweep", "类别": "核对"}), "agy_opus")
+            self.assertEqual(dispatch._default_executor_for({"子类型": "task", "类别": "开发"}), "agy")
+            self.assertEqual(dispatch._default_executor_for(None), "agy")
+        with (patch("shiftboss.config.reviewer_worker", return_value=None),
+              patch.object(dispatch, "default_worker", return_value="agy")):
+            self.assertEqual(dispatch._default_executor_for({"子类型": "rfc", "类别": "核对"}), "agy")
 
     def test_workers_without_queue_never_claim_delivery(self):
         for name, worker in WORKERS.items():
