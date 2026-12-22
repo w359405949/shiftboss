@@ -112,8 +112,70 @@ class Workers(unittest.TestCase):
                 command = opus.tui_command("/tmp/copy", "x")
                 self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-low")
 
+    def test_junie_command_and_session_lifecycle(self):
+        junie = WORKERS["junie"]
+        with patch.object(junie, "resolve_junie", return_value=Path("/opt/junie/bin/junie")):
+            with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: d):
+                cmd_new = junie.tui_command("/tmp/copy", "按合同交付")
+                self.assertTrue(junie.configured(cmd_new))
+                self.assertIn("--brave", cmd_new)
+                self.assertIn("--trust-project", cmd_new)
+                self.assertEqual(cmd_new[cmd_new.index("-p") + 1], "/tmp/copy")
+                self.assertEqual(cmd_new[-2:], ["--prompt", "按合同交付"])
+                self.assertNotIn("--resume", cmd_new)
+
+                cmd_resume = junie.tui_command("/tmp/copy", "继续", resume_id="session-1", effort="high")
+                self.assertEqual(cmd_resume[cmd_resume.index("--session-id") + 1], "session-1")
+                self.assertIn("--resume", cmd_resume)
+                self.assertEqual(cmd_resume[cmd_resume.index("--effort") + 1], "high")
+                self.assertEqual(cmd_resume[-2:], ["--prompt", "继续"])
+
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            sid = "session-261222-test"
+            sdir = home / "sessions" / sid
+            sdir.mkdir(parents=True)
+            (home / "processes").mkdir()
+            copy = Path(temp) / "junie1"
+            copy.mkdir()
+            now_ms = int(time.time() * 1000)
+            (home / "sessions" / "index.jsonl").write_text(
+                json.dumps({"sessionId": sid, "createdAt": now_ms, "projectDir": str(copy)}) + "\n",
+                encoding="utf-8",
+            )
+            (sdir / "settings.json").write_text(
+                json.dumps({"model": {"modelId": "claude-opus-5-5", "effortWireId": "medium"}}),
+                encoding="utf-8",
+            )
+            ev_path = sdir / "events.jsonl"
+            ev_path.write_text(
+                "\n".join([
+                    json.dumps({"kind": "UserPromptEvent", "timestampMs": now_ms}),
+                    json.dumps({"kind": "SessionA2uxEvent", "event": {"state": "IN_PROGRESS"}, "timestampMs": now_ms + 100}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JUNIE_HOME": str(home)}):
+                self.assertEqual(junie.newest_session(str(copy), (now_ms / 1000.0) - 1), sid)
+                self.assertEqual(junie.step_count(sid), 2)
+                self.assertIsNone(junie.parked_at(sid))
+                self.assertIsNone(junie.failed_at(sid))
+                self.assertEqual(junie.model_of(sid), "claude-opus-5-5/medium")
+
+                with ev_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "SessionA2uxEvent", "event": {"state": "COMPLETED"}, "timestampMs": now_ms + 500}) + "\n")
+                self.assertEqual(junie.newest_session(str(copy), (now_ms / 1000.0) - 1, previous=sid, previous_steps=2), sid)
+                self.assertIsNotNone(junie.parked_at(sid))
+                self.assertIsNone(junie.failed_at(sid))
+
+                with ev_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "UserPromptEvent", "timestampMs": now_ms + 600}) + "\n")
+                    fh.write(json.dumps({"kind": "SessionA2uxEvent", "event": {"state": "FAILED"}, "timestampMs": now_ms + 700}) + "\n")
+                self.assertIsNotNone(junie.failed_at(sid))
+                self.assertIsNotNone(junie.sandbox_warning(sid))
+
     def test_builtin_workers_implement_interface(self):
-        self.assertEqual(set(WORKERS) >= {"codex", "agy", "agy_opus", "omp"}, True)
+        self.assertEqual(set(WORKERS) >= {"codex", "agy", "agy_opus", "junie", "omp"}, True)
         for name, worker in WORKERS.items():
             missing = [attr for attr in INTERFACE if not hasattr(worker, attr)]
             self.assertEqual(missing, [], name)
@@ -122,11 +184,13 @@ class Workers(unittest.TestCase):
         self.assertEqual(dispatch.executor_of("agy (gemini)"), "agy")
         self.assertEqual(dispatch.executor_of("agy_opus"), "agy_opus")
         self.assertEqual(dispatch.executor_of("agy_opus (claude-opus-5-5-high)"), "agy_opus")
+        self.assertEqual(dispatch.executor_of("junie"), "junie")
         self.assertEqual(dispatch.executor_of("OMP"), "omp")
         self.assertEqual(dispatch.executor_of(None), dispatch.default_worker())
         self.assertEqual(dispatch.executor_of("未知执行方"), dispatch.default_worker())
         self.assertEqual(dispatch.copy_pool("/tmp/AIMT.shiftboss/agy1"), "agy")
         self.assertEqual(dispatch.copy_pool("/tmp/AIMT.shiftboss/agy_opus1"), "agy_opus")
+        self.assertEqual(dispatch.copy_pool("/tmp/AIMT.shiftboss/junie1"), "junie")
 
     def test_default_executor_routes_rfc_and_review_to_reviewer_worker(self):
         with (patch("shiftboss.config.reviewer_worker", return_value="agy_opus"),

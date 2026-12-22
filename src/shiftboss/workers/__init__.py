@@ -1,6 +1,6 @@
 """执行方插件：每个执行方一个模块，接口相同；派活、恢复与收件箱只经这里取执行方。
 
-包内自带 `codex`、`agy`、`agy_opus`、`omp`；另装的执行方经 entry points 组 `shiftboss.workers` 注册（名字 → 模块）。
+包内自带 `codex`、`agy`、`agy_opus`、`junie`、`omp`；另装的执行方经 entry points 组 `shiftboss.workers` 注册（名字 → 模块）。
 
 每个模块提供：
 
@@ -23,7 +23,7 @@ import importlib
 from importlib.metadata import entry_points
 from types import ModuleType
 
-BUILTIN = ("codex", "agy", "agy_opus", "omp")
+BUILTIN = ("codex", "agy", "agy_opus", "junie", "omp")
 
 
 def _load() -> dict[str, ModuleType]:
