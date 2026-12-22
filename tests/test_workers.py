@@ -103,14 +103,14 @@ class Workers(unittest.TestCase):
             with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: d):
                 for resume_id in (None, "reviewer-session"):
                     command = opus.tui_command("/tmp/copy", "请独立审查", resume_id=resume_id)
-                    self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-high")
+                    self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-medium")
                     self.assertTrue(opus.configured(command))
                     self.assertEqual(command[-2:], ["-i", "请独立审查"])
             with patch("shiftboss.config._get", side_effect=lambda s, k, d, r=None: (
-                "claude-opus-5-5-medium" if k == "agy_opus_model" else d
+                "claude-opus-5-5-low" if k == "agy_opus_model" else d
             )):
                 command = opus.tui_command("/tmp/copy", "x")
-                self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-medium")
+                self.assertEqual(command[command.index("--model") + 1], "claude-opus-5-5-low")
 
     def test_builtin_workers_implement_interface(self):
         self.assertEqual(set(WORKERS) >= {"codex", "agy", "agy_opus", "omp"}, True)

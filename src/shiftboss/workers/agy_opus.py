@@ -1,7 +1,7 @@
 """独立审核员执行方（`agy_opus`）：复用本机 Antigravity CLI（`agy`），模型固定为 Claude Opus 5.5。
 
 与 `agy` 共用同一安装、会话库与工作区信任清单；仅将模型配置项拆分为 `[workers] agy_opus_model`
-（缺省 `claude-opus-5-5-high`，取值见 `agy models`），使默认开发执行方（`agy`）与独立审核执行方
+（缺省 `claude-opus-5-5-medium`，取值见 `agy models`），使默认开发执行方（`agy`）与独立审核执行方
 （`agy_opus`）拥有各自独立的工作副本池、配额与模型绑定。
 """
 
@@ -27,7 +27,7 @@ from shiftboss.workers.agy import (
     trust,
 )
 
-DEFAULT_MODEL = "claude-opus-5-5-high"
+DEFAULT_MODEL = "claude-opus-5-5-medium"
 
 
 def model() -> str:
