@@ -1,17 +1,17 @@
 # ShiftBoss 安装说明与目录布局
 
-ShiftBoss 涉及包源码、独立虚拟环境、本地中转仓（`hub.git`）、多执行方工作副本、控制目录、Git 钩子与宿主代理钩子的联动装配，**仅通过 AI 编程助手自动安装**（执行剧本见 [AI_SETUP.md](AI_SETUP.md)）。本文说明安装前提、会产生哪些文件与目录、各自用途以及核验/清理边界。
+ShiftBoss 涉及本地中转仓、多执行方工作副本、控制目录与宿主代理钩子的联动装配，**仅通过 AI 编程助手自动安装**（执行剧本见 [AI_SETUP.md](AI_SETUP.md)）。本文说明**当前实现**的安装前提、会产生哪些文件与目录、各自用途以及核验/清理边界。
 
 ## 1. 安装前提与入口
 
-- **环境**：Python >= 3.11、Git；拟使用的 AI 编程代理（Claude Code、Codex、Antigravity、Junie 等）已自行安装并登录。
+- **当前实现运行环境**：Python >= 3.11、Git；拟使用的 AI 编程代理（Claude Code、Codex、Antigravity、Junie 等）已自行安装并登录。
 - **安装方式**：将以下指令发给任意编程助手，按提示确认目标项目路径与派活方/执行方组合即可：
 
 ```text
 Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - follow docs/AI_SETUP.md in that repository.
 ```
 
-- **隔离原则**：ShiftBoss 装在工作区独立虚拟环境 `<工作区>/.venv/bin/shiftboss`，**不写入系统全局 `PATH`**（避免多项目串用不同版本的 ShiftBoss 包），也不向任何外部远端推送代码。
+- **隔离与随项目绑定**：运行态全部落在目标项目所在工作区（工作区私有入口 `<工作区>/.venv/bin/shiftboss` 与家目录 `<工作区>/<项目>.shiftboss/`），**不写入系统全局 `PATH`**（避免多项目串版本），也不绑定特定 Agent 会话——中途替换甲方/乙方或新增代理可直接复用同一套工作区状态；且不会向任何外部远端推送代码。
 
 ## 2. 工作区顶层布局
 
@@ -19,10 +19,10 @@ Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - fo
 
 ```text
 <工作区>/
-├── <项目>/                    # 你的项目 Git 仓库（派活方主工作树）
-├── shiftboss/                 # ShiftBoss 包源码仓库（editable 安装源）
-├── .venv/                     # 工作区私有 Python 虚拟环境（入口 .venv/bin/shiftboss）
-├── <项目>.shiftboss/          # ShiftBoss 运行时家目录（不入项目 Git）
+├── <项目>/                    # 你的项目仓库（派活方主工作树）
+├── shiftboss/                 # ShiftBoss 当前实现源码目录
+├── .venv/                     # 工作区私有运行环境（命令入口 .venv/bin/shiftboss）
+├── <项目>.shiftboss/          # ShiftBoss 运行时家目录（不入项目版本库）
 └── .claude/settings.json      # 派活方宿主钩子（Claude Code；Antigravity 为 .agents/hooks.json）
 ```
 
