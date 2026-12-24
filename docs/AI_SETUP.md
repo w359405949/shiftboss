@@ -9,15 +9,15 @@
 | 项 | 要确认的内容 |
 | --- | --- |
 | 项目 | 要启用 shiftboss 的 git 仓库路径（下称「项目根」）；必须是 git 工作树 |
-| 派活方 | 用哪个 AI 当派活方（通常是 Claude Code）；后面的钩子按它配置 |
-| 执行方 | 用哪个编程代理当执行方（缺省 Codex）；须已安装并登录，shiftboss 不负责安装或登录它 |
+| 甲方 | 用哪个 AI 当甲方（通常是 Claude Code）；后面的钩子按它配置 |
+| 乙方 | 用哪个编程代理当乙方（缺省 Codex）；须已安装并登录，shiftboss 不负责安装或登录它 |
 
 ## 1. 检查前提
 
 ```bash
 python3 --version   # 须 ≥ 3.11
 git --version
-codex --version     # 执行方是 Codex 时
+codex --version     # 乙方是 Codex 时
 ```
 
 核对：三条命令都有输出且 Python 版本达标。
@@ -57,30 +57,30 @@ default = "codex"
 
 核对：`bootstrap --check` 不报缺项。
 
-## 5. 派活方钩子（派活方是 Claude Code 时）
+## 5. 甲方钩子（甲方是 Claude Code 时）
 
 把下列钩子写进**包含项目根的工作区**的 `.claude/settings.json`（已有文件就合并，不覆盖用户原有设置）。`<PY>` 换成第 2 步虚拟环境里 python 的绝对路径，`<ROOT>` 换成项目根的绝对路径：
 
 | 事件 | 命令 | 作用 |
 | --- | --- | --- |
 | `Stop` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.show_brief` | 每次回复结束显示状态摘要（待定事项、在办、门铃、验证） |
-| `UserPromptSubmit` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.claim_dispatcher` | 用户发话的会话认领派活方 |
-| `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_session_probing` | 判断执行方状态只走收件箱 |
-| `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_test_suites` | 派活方不跑测试套件与生成 |
+| `UserPromptSubmit` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.claim_dispatcher` | 用户发话的会话认领甲方 |
+| `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_session_probing` | 判断乙方状态只走收件箱 |
+| `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_test_suites` | 甲方不跑测试套件与生成 |
 | `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.bell_standalone` | 门铃只能单独后台挂起 |
 | `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.merge_standalone` | 合并单独一条命令 |
-| `SessionStart`（matcher `resume`） | `cd <ROOT> && <PY> -B -m shiftboss.cli recover` | 恢复会话时接回进程没了的执行方 |
+| `SessionStart`（matcher `resume`） | `cd <ROOT> && <PY> -B -m shiftboss.cli recover` | 恢复会话时接回进程没了的乙方 |
 
 另在同一文件的 `env` 里设 `"BASH_MAX_TIMEOUT_MS": "21600000"`，让门铃能挂满时限。
 
-核对：新开一个派活方会话，回复结束时能看到以「【时间】」开头的状态摘要。
+核对：新开一个甲方会话，回复结束时能看到以「【时间】」开头的状态摘要。
 
 ## 6. 交给用户
 
 告诉用户：
 
 1. 安装位置（shiftboss 克隆、虚拟环境、家目录）与改过的文件清单。
-2. 以后在项目根开派活方会话，直接提需求即可；其余 shiftboss 命令由派活方自己调用。
+2. 以后在项目根开甲方会话，直接提需求即可；其余 shiftboss 命令由甲方自己调用。
 
 ## 不要做
 

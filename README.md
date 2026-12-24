@@ -1,6 +1,6 @@
 # ShiftBoss
 
-架在现有编程代理之上的 **多代理工作流编排与治理层**：由一名 AI 派活方（协调者）调度多名独立 AI 执行方完成方案对抗评审、并行开发、核对合入与后台持续验证；状态与规则**随项目走而非随 Agent 走**，交互上采用 **AUI（Agent-as-UI，代理即界面）**——从安装装配到日常派活验收全由 AI 代理承接，不需要也不支持其他入口，人只负责提需求、定优先级与关键拍板。
+架在现有编程代理之上的 **多代理工作流编排与治理层**：由一名 AI 甲方（协调者）调度多名独立 AI 乙方完成方案对抗评审、并行开发、核对合入与后台持续验证；状态与规则**随项目走而非随 Agent 走**，交互上采用 **AUI（Agent-as-UI，代理即界面）**——从安装装配到日常派活验收全由 AI 代理承接，不需要也不支持其他入口，人只负责提需求、定优先级与关键拍板。
 
 > 核心流程与规则规范全文见 **[《代理协作工作流》](src/shiftboss/docs/README.md)**（由 [tools/formal/Rules.lean](tools/formal/Rules.lean) 单源导出）。
 
@@ -17,7 +17,7 @@ ShiftBoss 不替代 Claude Code、Codex、Antigravity、Junie 等 Code Agent，�
 | **纯靠代码反推意图失效与决策失传** | **Issue / PR / 聊天室割裂**：业界普遍高估 AI 从庞大源码中反推设计意图与边界约束的能力，低估项目文档与**定稿思维链**对人机协作的价值 | **面向人 + AI 的同仓可复盘底座**：任务书（判据、轮次记录、实测证据）与 `rfc`（草案、对抗质疑、定稿推演链与精简证明）随合入归档入库（`plans/archive/`），排障、重构与新代理接手可直接溯源意图而不必从代码硬猜 |
 | **事后复盘流于口号、同类坑反复踩** | **Postmortem / Retro 沉睡**：复盘停留在「下次注意」文档里，无法阻止新代理或新人重犯同类错误 | **差错账本 → 机械护栏闭环**：验收与流程漏查记入 `control/mistakes.md`，提炼固化为钩子、快检或单源规则（`Rules.lean`）后归档，把经验教训转成自动拦截的硬约束 |
 | **长跑失忆与会话漂移** | **Agent Harness**（外置进度文件、重启引导、上下文恢复），但状态常仍绑在单一代理会话里 | **项目侧落盘 + 钩子自动刷新**：任务书、阶段台账与交接简报随项目目录落盘，会话重启零失忆，且支持中途无缝替换甲乙方 |
-| **多代理并行踩踏与篡改测试** | **Subagent / Swarm / Worktree 编排**：拆分任务与分支，但难防执行方为过测改断言或误触远端 | **独占副本 + 本地软隔离 + 写权硬拆**：每任务独占本地副本，经本地中转仓隔离外部远端；业务代码开放，检查与测试代码默认锁定（`改检查：是` + `--checks-reviewed`） |
+| **多代理并行踩踏与篡改测试** | **Subagent / Swarm / Worktree 编排**：拆分任务与分支，但难防乙方为过测改断言或误触远端 | **独占副本 + 本地软隔离 + 写权硬拆**：每任务独占本地副本，经本地中转仓隔离外部远端；业务代码开放，检查与测试代码默认锁定（`改检查：是` + `--checks-reviewed`） |
 | **协作噪声与人工盯盘税** | **PR 通知轰炸、催进度与中断救火**：工程师注意力被异步消息切碎，不盯又会卡死流水线 | **事件驱动自治 + 异步批裁决**：`bell` 门铃、`worker-heartbeat` 在途心跳与 `recover` 断点续跑自动消化常规推进与异常恢复，仅将需人拍板的分歧压成选项进 `ask` 队列 |
 | **单代理能力瓶颈与厂商锁定** | **多模型路由 / IDE 内置多代理**：通常绑定特定 IDE、平台或单一模型生态 | **随项目走、CLI 解耦混编**：通过命令行调用任意代理 CLI，可随时增减乙方或更换甲方客户端，按任务特点混编不同代理与模型 |
 
@@ -26,8 +26,8 @@ ShiftBoss 不替代 Claude Code、Codex、Antigravity、Junie 等 Code Agent，�
 | 角色 | 职责 | 不负责 |
 | --- | --- | --- |
 | **人（用户）** | 提需求、定优先级、裁决架构/产品取舍、最终验收 | 记命令、盯进度、手工切分支与排冲突 |
-| **甲方（派活方 AI）** | 写任务书与判据、组织 `rfc` 共审、派活、快速核对交回、合并推送 | 直接写业务代码（明确例外除外）、亲自重跑全量测试 |
-| **乙方（执行方 AI）** | 在独立工作副本与分支上编码、跑规定检查、凭实测证据交付并推送 | 越权修改测试/检查代码、接触外部远端、修改 ShiftBoss 自身 |
+| **甲方（协调者 AI）** | 写任务书与判据、组织 `rfc` 共审、派活、快速核对交回、合并推送 | 直接写业务代码（明确例外除外）、亲自重跑全量测试 |
+| **乙方（独立代理 AI）** | 在独立工作副本与分支上编码、跑规定检查、凭实测证据交付并推送 | 越权修改测试/检查代码、接触外部远端、修改 ShiftBoss 自身 |
 
 - **质量与系统边界**：工具守住结构、写权与机械红线，语义与设计质量上限取决于判据清晰度与对抗评审；聚焦「人 + 多代理的本地生产、评审与验证闭环」，不替代跨组织权限审计（RBAC / CODEOWNERS）或公网发版流水线（产出的干净主线可直接对接既有远端 CI/CD）。
 - **单甲方约束**：同一项目同一时刻**只能有一个活跃的甲方会话**。尽管宿主钩子带有单活派活权拦截（`dispatcher.json`），仍无法防住未挂钩子客户端、无会话身份客户端或交替发话引起的主工作树与台账写冲突；更换甲方前请先停掉旧甲方会话。
@@ -51,7 +51,7 @@ ShiftBoss 本体不内置特定业务领域的运维脚本，但提供门铃（`
 
 ## 安装（仅限 AI 自动安装）
 
-ShiftBoss 涉及本地中转仓、多执行方工作副本、控制目录与宿主钩子的联动装配，**不支持手工逐步安装**。当前实现需本机已备 Python >= 3.11、Git，且拟接入的各编程代理 **CLI 版本**已由用户自行安装并完成认证（ShiftBoss 通过命令行调用各代理 CLI）。将下面指令发给任意编程助手即可按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 自动完成安装与核验：
+ShiftBoss 涉及本地中转仓、多乙方工作副本、控制目录与宿主钩子的联动装配，**不支持手工逐步安装**。当前实现需本机已备 Python >= 3.11、Git，且拟接入的各编程代理 **CLI 版本**已由用户自行安装并完成认证（ShiftBoss 通过命令行调用各代理 CLI）。将下面指令发给任意编程助手即可按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 自动完成安装与核验：
 
 ```text
 Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - follow docs/AI_SETUP.md in that repository.
@@ -61,11 +61,11 @@ Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - fo
 
 ## 交互方式：AUI（Agent-as-UI）对话示例
 
-不同于面向人类的 GUI 或 CLI，ShiftBoss 的底层命令是写给代理调用的，**甲方 Agent 本身就是人的唯一交互界面**——从安装到日常落地全由 AI 承接，不提供也不需要其他入口。安装完成后，自行打开任意 Agent 客户端（CLI、Desktop、IDE 等均可）进入工作区，将其作为 **甲方（派活方）** 使用；为避免规则在普通对话中自动生效引发意外，新开会话先显式告诉它扮演甲方，之后全程用自然语言沟通即可（表达完全自由）：
+不同于面向人类的 GUI 或 CLI，ShiftBoss 的底层命令是写给代理调用的，**甲方 Agent 本身就是人的唯一交互界面**——从安装到日常落地全由 AI 承接，不提供也不需要其他入口。安装完成后，自行打开任意 Agent 客户端（CLI、Desktop、IDE 等均可）进入工作区，将其作为 **甲方** 使用；为避免规则在普通对话中自动生效引发意外，新开会话先显式告诉它扮演甲方，之后全程用自然语言沟通即可（表达完全自由）：
 
 - **启动甲方会话（显式声明，防自动误触发）**
   > 「阅读本项目的 ShiftBoss 规则，你来扮演甲方，开始工作。」
-- **随时向派活方求助与问路（最常用，相当于内置 `help`）**
+- **随时向甲方求助与问路（最常用，相当于内置 `help`）**
   > 「ShiftBoss 现在怎么用？有哪些工作流，我现在想做 X 该怎么起头？」  
   > 「目前接了哪些乙方、各自适合什么活？基本派活和验收流程是什么？」
 - **添加乙方、并行派活或中途换代理**
@@ -84,18 +84,18 @@ Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - fo
   > 「给后台的打包/训练任务挂一个每 4 小时一次的只读巡检，对照我的指标清单查红线和停滞，有异常再叫我。」  
   > 「把测试服的远程部署和冒烟检查接进来，合入后按指令触发并在失败时自动汇总日志。」
 
-## 背后运行机制速览（由派活方 AI 自动调用）
+## 背后运行机制速览（由甲方 AI 自动调用）
 
 | 阶段 | 命令 | 作用 |
 | --- | --- | --- |
 | 建单 | `shiftboss taskbook new <名> --kind task\|repair\|rfc\|...` | 按子类型骨架建立任务书 |
-| 派发 | `shiftboss dispatch <名> --executor <代理> -F <交代>` | 同步 `main`、切分支并拉起或续接执行方会话 |
-| 唤醒 | `shiftboss bell --once` / `--detach` | 推送、验证或定时心跳到达时唤醒派活方 |
+| 派发 | `shiftboss dispatch <名> --executor <代理> -F <交代>` | 同步 `main`、切分支并拉起或续接乙方会话 |
+| 唤醒 | `shiftboss bell --once` / `--detach` | 推送、验证或定时心跳到达时唤醒甲方 |
 | 看护 | `shiftboss worker-heartbeat` | 在途任务 10 分钟专项检查（运行/未推/中断/待核对） |
 | 查收 | `shiftboss inbox list` / `shiftboss recover --check` | 查全部交回与意外中断会话 |
 | 验收 | `shiftboss check --task <名>` / `shiftboss inspect <文件>` | 执行前台快检 / 有界读取大 JSON 证据 |
 | 合并 | `shiftboss merge <提交>` / `shiftboss merge --done <名>` | 快检合入（改检查加 `--checks-reviewed`）并收尾归档 |
-| 协作 | `shiftboss ask` / `shiftboss need` / `shiftboss todo` | 异步登记待用户决断、待补充与派活方待办 |
+| 协作 | `shiftboss ask` / `shiftboss need` / `shiftboss todo` | 异步登记待用户决断、待补充与甲方待办 |
 | 同步 | `shiftboss bootstrap --docs-only [--check]` | 同步或核验项目内的通用规则副本 |
 
 ## FAQ
@@ -115,7 +115,7 @@ Skill 本质仍是寄生在单一 Agent 会话内的软指令与辅助脚本包�
 ## 仓库目录与权威文档
 
 ```text
-src/shiftboss/      当前工具实现：CLI 封装、执行方插件、钩子、验证与门铃
+src/shiftboss/      当前工具实现：CLI 封装、乙方插件、钩子、验证与门铃
 src/shiftboss/docs/ 通用流程规则与任务书模板（装入项目的只读源）
 tools/formal/       核心工作流规则单源（Rules.lean）与 Markdown 导出脚本
 tests/              单元测试（含规则单源与钩子契约测试）
@@ -124,10 +124,10 @@ DESIGN.md           架构与配置设计说明
 
 | 文档 | 内容 |
 | --- | --- |
-| [《代理协作工作流》](src/shiftboss/docs/README.md) | 派活方与执行方核心工作流规范（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
+| [《代理协作工作流》](src/shiftboss/docs/README.md) | 甲方与乙方核心工作流规范（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
 | [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束、写法与沟通协议 |
 | [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
-| [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与执行方段内边界 |
+| [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与乙方段内边界 |
 | [docs/INSTALL.md](docs/INSTALL.md) | 安装产物清单、目录布局、控制目录台账与宿主钩子说明 |
 | [docs/AI_SETUP.md](docs/AI_SETUP.md) | 供编程助手执行的完整自动安装剧本 |
 | [docs/formal/README.md](docs/formal/README.md) | 规则单源维护与可选 Lean 验证说明 |
