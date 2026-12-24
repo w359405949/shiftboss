@@ -26,18 +26,13 @@ ShiftBoss 不替代已有 Code Agent，也不绑定特定模型或 IDE，而是�
 
 ## 安装（仅限 AI 自动安装）
 
-ShiftBoss 涉及同级源码仓库、独立虚拟环境、本地中转仓（`hub.git`）、多执行方工作副本、控制目录、生命周期钩子与 `shiftboss.toml` 的联动装配，**不支持也不建议手工逐步安装**。
-
-### 前提
-- 本机已安装 Python >= 3.11 与 Git。
-- 拟使用的 AI 编程代理（Claude Code、Codex、Antigravity、Junie 等）已自行安装并登录；不限 IDE 或终端。
-
-### 交给你的 AI 完成安装
-将下面这段话直接发给任意编程助手，它会先向你确认目标项目路径与派活方/执行方组合，再按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 自动完成全部安装与核验：
+ShiftBoss 涉及独立虚拟环境、本地中转仓（`hub.git`）、多执行方工作副本、控制目录与宿主钩子的联动装配，**不支持手工逐步安装**。前提为本机已备 Python >= 3.11、Git 与已登录的编程代理；将下面指令发给任意编程助手即可按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 自动完成安装与核验：
 
 ```text
 Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - follow docs/AI_SETUP.md in that repository.
 ```
+
+安装后会产生的文件、目录布局、控制目录台账与钩子细节见 [docs/INSTALL.md](docs/INSTALL.md)。
 
 ## 日常怎么和派活方对话（基础示例）
 
@@ -84,5 +79,6 @@ DESIGN.md           架构与配置设计说明
 | [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束、写法与沟通协议 |
 | [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
 | [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与执行方段内边界 |
+| [docs/INSTALL.md](docs/INSTALL.md) | 安装产物清单、目录布局、控制目录台账与宿主钩子说明 |
 | [docs/AI_SETUP.md](docs/AI_SETUP.md) | 供编程助手执行的完整自动安装剧本 |
 | [docs/formal/README.md](docs/formal/README.md) | 规则单源维护与可选 Lean 验证说明 |
