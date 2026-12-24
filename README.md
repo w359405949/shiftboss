@@ -2,6 +2,8 @@
 
 架在现有编程代理之上的 **多代理工作流编排与治理层**：由一名 AI 派活方（协调者）调度多名独立 AI 执行方完成方案对抗评审、并行开发、核对合入与后台持续验证；状态与规则**随项目走而非随 Agent 走**，交互上采用 **AUI（Agent-as-UI，代理即界面）**——从安装装配到日常派活验收全由 AI 代理承接，不需要也不支持其他入口，人只负责提需求、定优先级与关键拍板。
 
+> 核心流程与规则规范全文见 **[《代理协作工作流》](src/shiftboss/docs/README.md)**（由 [tools/formal/Rules.lean](tools/formal/Rules.lean) 单源导出）。
+
 ## 定位：工程问题、主流范式与 ShiftBoss 解法
 
 ShiftBoss 不替代 Claude Code、Codex、Antigravity、Junie 等 Code Agent，也不绑定特定模型或 IDE，而是叠加其上的**多代理工程 Harness 与治理层**——针对 AI 编码代理与传统 PR/CI 协作在长周期高吞吐下的核心工程问题给出落地解法：
@@ -122,7 +124,7 @@ DESIGN.md           架构与配置设计说明
 
 | 文档 | 内容 |
 | --- | --- |
-| [src/shiftboss/docs/README.md](src/shiftboss/docs/README.md) | 派活方与执行方核心工作流规则（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
+| [《代理协作工作流》](src/shiftboss/docs/README.md) | 派活方与执行方核心工作流规范（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
 | [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束、写法与沟通协议 |
 | [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
 | [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与执行方段内边界 |
