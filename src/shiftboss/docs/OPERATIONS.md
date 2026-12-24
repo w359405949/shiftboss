@@ -62,13 +62,13 @@
 | 具名导入 | `named_imports_background` | `python -B -m shiftboss.named_imports_check` |
 | JS/TS 模块语法 | `source_syntax_background` | `python -B -m shiftboss.source_guards syntax` |
 | 对象字面量重复键 | `duplicate_keys_background` | `python -B -m shiftboss.source_guards duplicate-keys` |
-| 默认 | 未登记或 `false` | 保留原前台检查 |
+| 默认 | 未登记或 `false` | 保留原快速检查 |
 
 后台各自检查 `js_module_prefixes` 内全部 Git 登记模块，保留原语法、运行／类型导出、对象重复键、唯一源、缺源、符号链接与原错误判定；进度只在实际检查完成后报告，不截断清单。JSON/Python 语法仍在前台；新源未执行时仍未验。
 
 - 已获用户批准的固定配置批可在 main 任务输入 `user-approved-*.json` 登记 `runtimePrefixApproval`：schema 为 `shiftboss/approved-runtime-prefix/v1`，列出配置路径、完整文件 SHA256 和精确 prefixes，并保留已答复裁定与逐文件摘要。远端只在候选配置字节一致时受理该运行准备前缀，闸的原脚本与参数仍按原身份检查；分支自行声明、未答复或配置变化均不授权。
 - 登记为 `background = true` 的完整检查由常驻验证按批执行。`idle_timeout_seconds = 0` 表示等待真实退出码；省略该字段使用各自执行入口的无输出守卫。
-- Git 的 `pre-commit` 检查暂存的 JSON、Python 及配置范围内 JS/TS 的语法与转译，并按任务清单和暂存路径执行已登记的秒级前台快检。正常提交由钩子执行项目快检，遇到失败或未装钩子时可用 `shiftboss check`。正常 `shiftboss merge` 检查合入后的结果，合并事务跳过提交钩子的重复调用。
+- Git 的 `pre-commit` 检查暂存的 JSON、Python 及配置范围内 JS/TS 的语法与转译，并按任务清单和暂存路径执行已登记的秒级快速检查。正常提交由钩子执行项目快检，遇到失败或未装钩子时可用 `shiftboss check`。正常 `shiftboss merge` 检查合入后的结果，合并事务跳过提交钩子的重复调用。
 
 ### 大 JSON 查看命令（对应 README 4.3 第 9 条）
 
@@ -89,7 +89,7 @@
 | 生成输入 | 普通开发只交源码；派生物由常驻验证按源批量生成与发布（项目另有许可除外） | `shiftboss verify` / DONE 第 2 节 |
 | 说明的去处 | 机制解释、限制说明、实现取舍与未确认项写进交回；代码注释按本文第 7 节写法 | 合同与交回核对 |
 | 共用主机 | 重度验证不放开发线；巡检与定时项在高负载或宿主机降频时暂停，降频样本不入报告 | DONE 第 2 节 / `patrol` 阈值 |
-| 快速检查轻量 | 合入前台快检单项超过 60 秒移入常驻验证 | README 3.3c |
+| 快速检查轻量 | 合入快速检查单项超过 60 秒移入常驻验证 | README 3.3c |
 | 推理强度 | 甲方按该线表现调整乙方推理强度 | 表头「推理强度」（README 3.2 第 3 条） |
 
 ## 7. 写法与沟通

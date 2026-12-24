@@ -257,7 +257,7 @@ def CanWriteTaskbook (s : State) (a : SessionId) (t : TaskId) : TaskbookWrite �
 -/
 
 /-! @clause 2.0.2
-PARTIAL / INTEGRATED — 后台验证的速度不是合入前置。
+PARTIAL / INTEGRATED — 常驻验证的速度不是合入前置。
 -/
 /-- 对给定合入许可谓词，后台普通报红不得改变其真值。 -/
 def rule_2_0_2 (permission : State → Prop) : Prop :=
@@ -360,7 +360,7 @@ def ItemReady (s : State) (t : TaskId) (i : ItemId) : Prop :=
 
 /-! @original 2.1.9
 
-9. 每份任务书派发前须明确表头「快速检查」：只列本任务需要的已登记前台检查名，无额外项目脚本填 `[]`；缺清单、未知项或把后台项列入前台均拒派。
+9. 每份任务书派发前须明确表头「快速检查」：只列本任务需要的已登记快速检查名，无额外项目脚本填 `[]`；缺清单、未知项或把常驻验证项列入快速检查均拒派。
 10. **用户动手操作的汇报格式**：凡交付、收尾或排障后需要用户本人执行的命令与操作，直接给出**可直接复制执行、每条附简短行内注释说明目的的命令清单**即可，不要在代码块外重复解释，也不得混杂在散文里；给出前须核实代码与运行时契约，确保按序执行即成功。
 
 -/
@@ -528,7 +528,7 @@ def SplitHasSuccessor (s : State) (t : TaskId) : Prop :=
 
 /-! @original 2.4.7
 
-7. 甲方核对认定做完或已拆分后，把该线确立的规则写进对应文档，再 `shiftboss.merge --done` 关会话并归档。交回已全部合入、只剩判据「待发布后补」的，当即归档。这个标记不阻断自动合入，也不自动生成待办。确需发布物才能执行的独立核对由甲方登记，常驻页面巡检按 3.0 第 6 条处理。核对后决定不合的（如性能线没有可合的改动），分支保留、不合入即归档。
+7. 甲方核对认定做完或已拆分后，把该线确立的规则写进对应文档，再 `shiftboss.merge --done` 关会话并归档。交回已全部合入、只剩判据「待发布后补」的，当即归档。这个标记不阻断自动合入，也不自动生成待办。确需发布物才能执行的独立核对由甲方登记，常驻验证按 3.0 第 6 条处理。核对后决定不合的（如性能线没有可合的改动），分支保留、不合入即归档。
 -/
 
 /-! @clause 2.4.7
@@ -668,7 +668,7 @@ noncomputable def observeFailure (q : FailureQueue) (includes : Revision → Rev
 
 /-! @original 3.0.8
 
-8. 自动触发与后台运行的行为一律登记在 `shiftboss.config.AUTOMATION`，触发前读项目 `shiftboss.toml` 的 `[automation]` 开关，关即不做；开关状态在状态摘要里逐项标在名称后（如【常驻验证：开】），甲方据此判断哪些事会自动发生，不凭记忆。
+8. 自动触发与后台运行的行为一律登记在 `shiftboss.config.AUTOMATION`，触发前读项目 `shiftboss.toml` 的 `[automation]` 开关，关即不做；开关状态在简报里逐项标在名称后（如【常驻验证：开】），甲方据此判断哪些事会自动发生，不凭记忆。
 
 -/
 
@@ -704,7 +704,7 @@ PARTIAL / INTEGRATED — 正常派发须由当前甲方发起且有可用副本�
 
 /-! @original 3.1.5
 
-5. 做成与否按 [DONE.md](DONE.md) 第 3 节任务书那一列判；甲方只做基本、快速的检查，通常几分钟内结束。先看已有脚本结果、关键日志与提交是否对应；只在能立即完成时补一个定向检查，不因判据多而逐项重跑。需要长时间启动页面、等待生成、完整复现或全面细查的，转脚本、常驻验证或独立核对线并继续主线；已有明确失败或缺失必要证据的如实退回，不以转后台冒充通过。
+5. 做成与否按 [DONE.md](DONE.md) 第 3 节任务书那一列判；甲方只做基本、快速的检查，通常几分钟内结束。先看已有脚本结果、关键日志与提交是否对应；只在能立即完成时补一个定向检查，不因判据多而逐项重跑。需要长时间启动服务或程序、等待生成、完整复现或全面细查的，转脚本、常驻验证或独立核对线并继续主线；已有明确失败或缺失必要证据的如实退回，不以转后台冒充通过。
 -/
 
 /-! @original 3.1.6
@@ -869,7 +869,7 @@ def rule_3_2_6_merge (s : State) (t : TaskId) : Prop :=
 -/
 
 /-! @clause 3.3.2
-PARTIAL / INTEGRATED — 前台快检、检查改动的授权和人工核对、生产者与读取方发布前置。
+PARTIAL / INTEGRATED — 快速检查、检查改动的授权和人工核对、生产者与读取方发布前置。
 这里 publicationDep 单独记录读取端所需产物；producerConsumer 标记需要分段的任务。
 不改变产物的例外以及实际 Git 推送事务仍未建模。
 -/
@@ -888,7 +888,7 @@ def CanMergeCheckChange (s : State) (t : TaskId) : Prop :=
 
 /-! @original 3.3.4
 
-4. 项目在 `shiftboss.toml` 的 `[automerge] subtypes` 登记的子类型，交回满足自动合入条件（见 `shiftboss.automerge`）时由常驻巡检合并并推送，保留在办任务书与乙方原件；甲方核对后以 `shiftboss automerge --ack` 关闭会话、归档清理并推送。归档或推送失败不登记复核；有问题按实际原因另行处理。
+4. 项目在 `shiftboss.toml` 的 `[automerge] subtypes` 登记的子类型，交回满足自动合入条件（见 `shiftboss.automerge`）时由常驻验证合并并推送，保留在办任务书与乙方原件；甲方核对后以 `shiftboss automerge --ack` 关闭会话、归档清理并推送。归档或推送失败不登记复核；有问题按实际原因另行处理。
 -/
 
 /-! @clause 3.3.4 | 4. 项目在 `shiftboss.toml`
@@ -1310,7 +1310,7 @@ PARTIAL / INTEGRATED — 乙方任务操作要求匹配副本。分支切换规�
 -/
 
 /-! @clause 4.1.10
-PARTIAL / INTEGRATED — 交回需乙方写权及前台检查通过。Git 冲突和拒收的例外尚未建模。
+PARTIAL / INTEGRATED — 交回需乙方写权及快速检查通过。Git 冲突和拒收的例外尚未建模。
 -/
 
 /-! @original 4.1.11
@@ -1499,7 +1499,7 @@ PARTIAL / INTEGRATED — 读取端发布约束复用 3.3.2；生成权限及不�
 除下列显式转换外，不假定任何动作合法。环境输入不等价于 Agent 权限。
 TaskId 是任意自然数，不限制系统任务数。任务可新增，依赖关系为固定输入。
 删除任务、改依赖、真实 Git 事务及完整会话生命周期尚未建模。
-sessionExit 表示派活会话退出；乙方意外中断与用户取消单独建模。
+sessionExit 表示甲方会话退出；乙方意外中断与用户取消单独建模。
 requeue 是对后续轮次的简化。
 因此下文的死锁结论只针对相应投影，不能外推成生产系统已证死锁。
 -/
@@ -2408,7 +2408,7 @@ theorem handoff_event_fairness_insufficient : ¬ Goal_fair_followup_across_hando
     exact done rfl
 
 /-- 交接场景下的正结果：只要弱公平落在「由当前任意当值会话关闭该任务补核」
-    这一动作类上，即使派活会话频繁交接，补核仍必然最终关闭。 -/
+    这一动作类上，即使甲方会话频繁交接，补核仍必然最终关闭。 -/
 theorem role_fair_followup_across_handoffs (state : Nat → State) (event : Nat → Event)
     (start : Nat) (t : TaskId)
     (steps : ∀ n, Step (state n) (event n) (state (n + 1)))

@@ -57,13 +57,15 @@ default = "codex"
 
 核对：`bootstrap --check` 不报缺项。
 
-## 5. 甲方钩子（甲方是 Claude Code 时）
+## 5. 甲方钩子
+
+### 5.1 甲方是 Claude Code 时
 
 把下列钩子写进**包含项目根的工作区**的 `.claude/settings.json`（已有文件就合并，不覆盖用户原有设置）。`<PY>` 换成第 2 步虚拟环境里 python 的绝对路径，`<ROOT>` 换成项目根的绝对路径：
 
 | 事件 | 命令 | 作用 |
 | --- | --- | --- |
-| `Stop` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.show_brief` | 每次回复结束显示状态摘要（待定事项、在办、门铃、验证） |
+| `Stop` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.show_brief` | 每次回复结束显示简报（待定事项、在办、门铃、验证） |
 | `UserPromptSubmit` | `cd <ROOT> && <PY> -B -m shiftboss.hooks.claim_dispatcher` | 用户发话的会话认领甲方 |
 | `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_session_probing` | 判断乙方状态只走收件箱 |
 | `PreToolUse`（matcher `Bash`） | `<PY> -B -m shiftboss.hooks.no_test_suites` | 甲方不跑测试套件与生成 |
@@ -73,14 +75,22 @@ default = "codex"
 
 另在同一文件的 `env` 里设 `"BASH_MAX_TIMEOUT_MS": "21600000"`，让门铃能挂满时限。
 
-核对：新开一个甲方会话，回复结束时能看到以「【时间】」开头的状态摘要。
+核对：新开一个甲方会话，回复结束时能看到以「【时间】」开头的简报。
+
+### 5.2 甲方是 Antigravity CLI 时
+
+使用幂等安装入口写入工作区 `.agents/hooks.json`（保留其余具名 hook）：
+
+```bash
+<PY> -B -m shiftboss.hooks.agy --repo <ROOT> --install-hooks <工作区>/.agents/hooks.json
+```
 
 ## 6. 交给用户
 
 告诉用户：
 
 1. 安装位置（shiftboss 克隆、虚拟环境、家目录）与改过的文件清单。
-2. 以后在项目根开甲方会话，直接提需求即可；其余 shiftboss 命令由甲方自己调用。
+2. 以后自行打开任意 Agent 客户端进入工作区，显式发一句「阅读本项目的 ShiftBoss 规则，你来扮演甲方，开始工作」再提需求（同一项目同一时刻只保留一个活跃甲方）；其余 shiftboss 命令由甲方自动调用。
 
 ## 不要做
 

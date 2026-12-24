@@ -33,11 +33,11 @@ Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - fo
 
 | 路径 | 写入方 | 用途 |
 | --- | --- | --- |
-| `<项目>/shiftboss.toml` | 安装 / 甲方 | 项目级配置：默认乙方、前台快检命令（`[merge] fast_commands`）、检查代码路径、常驻验证开关等（详见 [DESIGN.md](../DESIGN.md)） |
+| `<项目>/shiftboss.toml` | 安装 / 甲方 | 项目级配置：默认乙方、快速检查命令（`[merge] fast_commands`）、检查代码路径、常驻验证开关等（详见 [DESIGN.md](../DESIGN.md)） |
 | `<项目>/shiftboss/*.md`<br>`<项目>/shiftboss/templates/` | `shiftboss bootstrap`（只读副本） | 从包内同步的通用工作流规则与任务书骨架；包升级后用 `shiftboss bootstrap --docs-only` 同步，不在项目内直接手改 |
 | `<项目>/shiftboss/plans/<任务名>/` | 甲方 / 乙方 | 在办任务书目录（`meta.json`、`contract.md`、`rounds.md`、`delivery.md`，`rfc` 另含 `draft.md`、`proof.lean`） |
 | `<项目>/shiftboss/plans/archive/` | `shiftboss merge --done` | 已完结任务书与 `rfc` 的完整历史归档 |
-| `<项目>/.git/hooks/pre-commit` | `shiftboss init`（不入 Git） | 本地提交前快检守卫：校验暂存源码语法与任务书登记的前台快检 |
+| `<项目>/.git/hooks/pre-commit` | `shiftboss init`（不入 Git） | 本地提交前快检守卫：校验暂存源码语法与任务书登记的快速检查 |
 
 ## 4. 家目录 `<项目>.shiftboss/` 内部结构（不入 Git）
 
@@ -56,19 +56,19 @@ Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - fo
 
 - **`hub.git/`（软隔离核心）**：所有乙方副本的 `origin` 指向此本地 bare 仓，乙方碰不到项目的真实外部远端。内置 `pre-receive` 钩子在推送时自动拦截三类违规：与 `main` 存在合并冲突、未声明「改检查：是」却修改检查/测试代码、未走合法任务书流程的非法写入。
 - **`<乙方><序号>/`（并发隔离）**：每份在办任务书独占一个副本，彼此分支和工作树完全独立，避免多代理互相踩文件。
-- **`out/`（证据与临时产物）**：存放跨副本复核日志、比对结果与后台验证产物；不进 Git，任务归档或停写后可安全清理。
+- **`out/`（证据与临时产物）**：存放跨副本复核日志、比对结果与常驻验证产物；不进 Git，任务归档或停写后可安全清理。
 
 ### 4.2 控制目录 `control/` 核心文件
 
 | 文件 / 目录 | 维护方 | 用途 |
 | --- | --- | --- |
-| `BRIEF.md` | `shiftboss brief` / 回复结束钩子 | 最新完整状态简报（跨 CLI 统一文件兜底） |
+| `BRIEF.md` | `shiftboss brief` / 回复结束钩子 | 最新完整简报（跨 CLI 统一文件兜底） |
 | `PHASE.md` | 甲方 | 当前项目阶段目标与交付进度摘要 |
 | `EXECUTORS.md` | 甲方 | 已接入乙方的能力、已知风险与适用分工 |
 | `quota.json` | 甲方 | 各乙方允许同时运行的副本配额上限 |
 | `sessions.json` | `dispatch` / `merge` | 任务书与乙方会话 ID、分支、副本绑定台账 |
 | `decisions.json` / `todo.json` | `ask` / `need` / `todo` | 异步登记的待用户决断、待补充与甲方待办 |
-| `mistakes.md` | 甲方 | 验收差错记录（规则化后移入 `mistakes-archive/`） |
+| `mistakes.md` | 甲方 | 错题本（验收与流程差错记录，规则化后移入 `mistakes-archive/`） |
 | `bell.log` / `bell-state.json` / `bell.log.read` | `hub` 钩子 / `bell` | 推送、验证与定时心跳事件队列及读取游标 |
 | `dispatcher.json` | 宿主钩子 | 当前持有派活权的甲方会话标识（防多会话并发打架） |
 | `auto-recover.log` / `workers/` | `recover` / `dispatch` | 乙方进程拉起、中断恢复与心跳状态记录 |

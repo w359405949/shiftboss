@@ -1,6 +1,6 @@
-# Shiftboss 设计
+# ShiftBoss 设计
 
-把 `workflow/` 整理成可独立安装的 Python 包 `shiftboss`：一个 AI 甲方（shift boss，当班工头）把任务书派给多个编程代理（乙方）轮班干活，靠 git 推送唤醒、靠常驻验证兜底，全部状态从 git 与少量台账现算。
+可独立安装的跨项目工具包 `shiftboss`：由一名 AI 甲方（协调者）把任务书派给多名独立编程代理（乙方）轮班协作，通过事件门铃唤醒、靠常驻验证兜底，全部状态从版本库与少量项目侧台账现算。
 
 ## 1. 术语
 
@@ -27,7 +27,7 @@ shiftboss/                   # 包仓库（本仓库），以可编辑模式安�
     inbox.py dispatch.py merge.py doorbell.py recover.py bootstrap.py
     regen.py outputs.py      # 分层生成与产物声明
     verify.py verify_tests.py   # 常驻验证
-    workers/                 # 乙方插件：codex、agy、omp
+    workers/                 # 乙方插件：codex、agy、agy_opus、junie、omp
     native.py scripts/       # 平台适配与原生脚本（windows/*.ps1、posix/*.sh）
     hooks/                   # 提交守卫与甲方会话钩子
     docs/                    # 通用流程规则与任务书骨架（源）
@@ -54,7 +54,7 @@ shiftboss/                   # 包仓库（本仓库），以可编辑模式安�
 | 仅乙方 | 本班交代 | 该线任务书的轮次记录 |
 
 1. 控制目录位置由 `shiftboss.toml` 指定，缺省为家目录下的 `control/`；工作副本内不存放、不链接控制目录。
-2. 文件名去掉 `mm-` 前缀，按用途命名（`sessions.json`、`quota.json`、`inbox-acked.json`、`inbox-rejected.json`、`bell.log`、`bell.lock`、`mistakes.md`、`EXECUTORS.md`、`verification/`）。
+2. 控制目录按用途命名台账文件（`sessions.json`、`quota.json`、`inbox-acked.json`、`inbox-rejected.json`、`bell.log`、`bell.lock`、`mistakes.md`、`EXECUTORS.md`、`verification/`）。
 3. post-receive hook 装入时写死门铃的绝对路径，因为 hook 不读配置；改控制目录后须重装 hook。
 4. 工作副本是软沙盒：只以本地 hub 为 `origin`，hub 不设上游，乙方接触不到公开远端，免得弱乙方误推。
 5. 硬沙盒（乙方以独立账户或沙箱运行）列为可选项，确有必要时再做。
@@ -77,46 +77,34 @@ shiftboss/                   # 包仓库（本仓库），以可编辑模式安�
 ## 5. 乙方插件
 
 1. 每个乙方一个模块，接口见 `workers/__init__.py`：进程名、能否投消息、起 TUI 的 argv、会话号、步数、停在等输入、模型、投消息、沙箱告警、副本准备。
-2. 包内自带 `codex`、`agy`、`omp`；另装的乙方经 entry points 组 `shiftboss.workers` 注册。
+2. 包内自带 `codex`、`agy`、`agy_opus`、`junie`、`omp`；另装的乙方经 entry points 组 `shiftboss.workers` 注册。
 3. 乙方特有的会话文件格式、安装位置与卡死特征只写在各自插件里；缺省乙方由 `[workers] default` 给。
 
 ## 6. 项目配置 `shiftboss.toml`
 
 ```toml
 [project]
-local_config = ".mmeditor-local.json"   # 不进 git 的本机配置文件名；缺省没有
-control_dir  = "../MMEditor.shiftboss/control"   # 缺省为副本目录下的 control/
-copies_dir   = "../MMEditor.shiftboss"     # 家目录：hub.git、control/、工作副本与验证工作区；缺省从 bare 位置认
+local_config = ".project-local.json"          # 不进版本库的本机配置文件名；缺省没有
+control_dir  = "../<项目>.shiftboss/control"  # 缺省为家目录下的 control/
+copies_dir   = "../<项目>.shiftboss"          # 家目录：hub.git、control/、工作副本与验证工作区；缺省从 bare 位置认
 
 [regen]
-plan    = "regen.json"                  # 生成计划：步骤、闸、分层、后台验证策略
-catalog = "project/derived-artifacts.json"   # 生产端产物清单
+plan    = "regen.json"                        # 生成计划：步骤、闸、分层、常驻验证策略
+catalog = "project/derived-artifacts.json"    # 生产端产物清单
 
 [workers]
-default = "codex"                       # 任务书没写乙方时派给谁
-# agy_model = "gemini-4-neon-high"    # agy 乙方启动时传的 --model；缺省即此值，不跟随 agy 自身默认
+default = "codex"                             # 任务书没写乙方时派给谁
+# reviewer = "agy"                            # 可选：rfc / 核对类任务默认独立审核乙方
 
 [merge]
-js_module_prefixes = ["engine/"]        # 合并时按 ES 模块检查语法的路径前缀
-assertion_dirs     = ["engine/tests"]   # 合并时列出断言增删的测试目录
+fast_commands = []                            # 已登记的秒级快速检查命令
+assertion_dirs = ["tests"]                    # 合并时列出断言增删的测试目录
 ```
 
 1. 缺项时取中性缺省值，包内不假设任何项目路径；缺文件时 `dispatch` 拒派，由甲方从项目 README 提取、向用户补问后生成。
 2. 生成计划结构复杂，放在 `plan` 指向的 JSON 文件里；`shiftboss.toml` 只放设置。
 
-## 7. 迁移步骤
+## 7. 边界与暂不做
 
-每一步完成后本项目照常派活、合并、验证，门铃与常驻验证按新命令重启；每步单独提交并向用户汇报。
-
-1. 建 `shiftboss/` 包骨架与 `pyproject.toml`，以可编辑模式安装；`python -B -m workflow.tools.*` 不变。
-2. 逐个把模块搬进 `src/shiftboss/`，原 `workflow/tools/*` 暂留为只转发的薄壳；命令行 `shiftboss <子命令>` 可用。
-3. 引入 `shiftboss.toml`，各处写死的项目名与路径改由它给出；产物清单移出工具目录。
-4. 控制目录落地：把 bare 仓库旁的 `mm-*` 文件迁入 `shiftboss/` 控制目录并去前缀；`EXECUTORS.md` 等仅甲方内容移入控制目录。
-5. 乙方插件化与平台脚本化：拆出 `workers/` 与 `scripts/`，去掉派活逻辑里的乙方分支与 PowerShell 拼串。
-6. 文档切换：通用文档进包内 `docs/` 并装入项目 `docs/shiftboss/`；CLAUDE.md、AGENTS.md、钩子改为 `shiftboss` 命令；删除 `workflow/`。
-7. 包拆成独立仓库（与项目同级的 `shiftboss/`），项目以 `shiftboss init` 装载；再拿一个小的第二仓库试装，修掉暴露出的耦合；之后再定英文文档、版本号与发布。
-
-## 8. 暂不做
-
-1. 发布到 PyPI；第一版只在本机以可编辑模式安装。
-2. 项目的对外发布：使用 shiftboss 的项目仓库在 git 历史里留下高频提交与协作细节（轮次交代、交回、派生物提交），不直接公开；发布时另开发布副本，在那里整理历史详略后推送到公开远端。工作仓库的 `origin` 始终是本地 hub，与公开远端互不相干。
+1. 发布到 PyPI：当前实现只在本机工作区私有虚拟环境中以可编辑模式安装，避免多项目串版本。
+2. 项目的对外发布：使用 shiftboss 的项目仓库在历史里留下高频提交与协作细节（轮次交代、交回、派生物提交），不直接公开；发布时另开发布副本，在那里整理历史详略后推送到公开远端。工作仓库的 `origin` 始终是本地 hub，与公开远端互不相干。
