@@ -1,139 +1,98 @@
-# shiftboss
+# ShiftBoss
 
-一个 AI 派活方带多个编程代理轮班干活的工作流工具，所有状态都建立在 git 上。
+面向多 AI 编程代理协作的 **Git 原生工作流编排工具**：由一名 AI 派活方（协调者）调度多名独立 AI 执行方轮班/并行开发、对抗评审与持续集成，人只负责提需求、定优先级与关键取舍。
 
-> **人只需要手工运行一次 `shiftboss init`。** 其余命令全部由派活方（AI）自己调用；人的工作是向派活方提需求、定优先级、验收结果。
+> **人只需手工执行一次 `shiftboss init`。** 其余调度、派发、核对、合并与恢复命令全部由派活方（AI）调用。
 
-- **派活方**（通常是一个 Claude 会话）写任务书、派活、核对交回、合并。
-- **执行方**（Codex 等编程代理）各在自己的工作副本和分支上干活，干完推送。
-- 推送会**响门铃**，叫醒派活方来核对；合并后由**常驻验证**在独立副本里生成并跑测试，出了问题再响门铃。
+## 用途
 
-设计细节见 [DESIGN.md](DESIGN.md)。派活方与执行方的核心工作流规则见 [src/shiftboss/docs/README.md](src/shiftboss/docs/README.md)（由 [Rules.lean](tools/formal/Rules.lean) 单源导出）；工具入口、命令参数、通用开发约束与写法独立维护在 [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md)。
+- **多代理持续开发**：把需求拆成独立任务书（`task` / `repair` / `sweep` / `perf`），交由多个独立工作副本并行或轮班推进。
+- **方案对抗评审（`rfc`）**：对高风险或尚不成熟的架构想法，在动工前通过甲方起草 + 独立乙方多轮对抗共审 + 精简 Lean 形式化证明完成定稿，消除单边盲区。
+- **无人值守交付与巡检**：结合事件门铃（`bell`）、在途乙方专项心跳（`worker-heartbeat`）与后台常驻验证（`verify`），实现长周期无人值守推进。
 
-规则维护、Markdown 导出与可选的 Lean 证明检查见 [规则维护说明](docs/formal/README.md)。日常工作流使用 Python 工具，安装和运行均无需 Lean。
+## 核心优点
 
-## 为什么需要它
+1. **状态全由 Git 现算，免疫上下文压缩与中断**：在办状态、交回记录与推进进度全部来自任务书目录、分支与提交，不依赖 AI 会话记忆；断线或压缩后直接恢复现场。
+2. **方案确认与执行记录解耦**：复杂设计先走 `rfc` 多轮共审并沉淀为项目正式 RFC；常规 `task` 任务书纯粹作为执行与验收记录（不强制绑定前置草案，明确的需求与修复可直接派发）。
+3. **写权分层与防篡改守卫**：执行方只在本地独立副本与中转 bare 仓（`hub.git`）内工作，碰不到远端仓库；业务代码开放并发修改，检查脚本、测试与基线默认锁定，仅允许显式声明「改检查：是」并经人工复核（`--checks-reviewed`）后合入。
+4. **快合并、慢验证彻底解耦**：合入路径只执行秒级语法与结构快检，全量测试、产物生成与重度巡检交给后台常驻验证按批执行与归因，主线不因等测试停顿。
+5. **事件驱动与轻量看护，零人工轮询**：分支推送与验证结果通过门铃唤醒派活方；在途任务搭配 10 分钟 `worker-heartbeat` 专查卡死、做完未推或意外中断；需用户拍板的事项用 `shiftboss ask` 异步登记，不阻塞其余主线。
+6. **多代理适配、项目无关、轻量依赖**：通过执行方插件适配多种编程代理（Claude Code、Codex、Antigravity、Junie 等）；纯 Python 工具（无需安装 Lean 运行时）；通用规范严格剥离具体业务领域，项目专有规则仅通过接口指向各项目文档。
 
-单个 AI 写代码已经够用；难的是让一个 AI 可靠地带多个 AI 长时间干活，同时不需要人一直盯着。规模和时长上去之后会出现几类问题，shiftboss 逐一对应：
+## 角色边界
 
-1. **状态不靠记忆，靠 git 现算。** AI 的上下文会被压缩、会话会中断，脑子里记的进度不可靠。在办状态全部从任务书、分支和提交现算，派活方断线重连后照样知道每条线在哪。
-2. **任务书写死「要什么」和「怎么算做到」。** 执行方常见的问题是做偏、自称完成、悄悄放宽标准。判据要求真实证据，派活方只做基本、快速的核对；耗时复现与细查写成脚本交后台运行，或单开核对线，不堵住合并与派发。不合格就打回，返工有次数上限。
-3. **门铃驱动，人不用轮询。** 执行方推送或验证出结果时门铃叫醒派活方；需要人拍板的事用 `shiftboss ask` 登记到简报「待你定」，命令立即返回，派活方继续其余工作，不另开交互式问答等待回复。
-4. **合并快、验证慢，两者分开。** 合并只做快速检查，随即推送；生成与全量测试交给独立副本里的常驻验证，出现回归时按批报告、附候选提交并开出票据，主线不因等测试而停顿。
-5. **差错变成规则。** 错题本记下每次差错的出错方、原因与防范；反复出现的差错写成合并检查或钩子，让同类问题无法再发生。
-6. **执行方软隔离。** 执行方只接触本地中转仓库，碰不到公开远端，不会误推或越权。
+| 角色 | 职责 | 不负责 |
+| --- | --- | --- |
+| **人（用户）** | 提需求、定优先级、裁决架构/产品取舍、最终验收 | 日常派活、盯进度、手工同步分支 |
+| **甲方（派活方 AI）** | 写任务书与判据、调度执行方、快速核对交回、合并推送、维护规则与工具 | 直接写业务代码（明确例外除外）、亲自重跑全量测试 |
+| **乙方（执行方 AI）** | 在独立工作副本与分支上写代码、跑规定检查、按实测证据交付并推送 | 越权改测试/检查代码、碰外部远端、修改 ShiftBoss 自身 |
 
-代价：
+## 适用边界与代价
 
-- 流程偏重，小改动也要走任务书；会话里的措辞调整、答疑等打磨由派活方直接做，不派。
-- 质量上限取决于派活方写判据与核对的水平；工具只能拦住它能检查到的部分。
-- 依赖 git 与本地多个工作副本，由 `shiftboss init` 一次搭好。
+- 适合中大型或长周期协作项目；单句答疑或零散文字微调无需走任务书流程。
+- 交付质量上限取决于判据的清晰度与项目自动检查覆盖面；工具守住结构与机械红线，语义把关仍由派活方与对抗评审承担。
+- 需为每个并发执行方维护独立本地工作副本（由 `shiftboss init` 一次性建立）。
 
-## 环境要求
+## 快速开始
 
-- Python 3.11 以上。
-- 派活方与执行方用的 AI 代理（Claude Code、Codex 等）需要自行安装并登录；shiftboss 不负责安装它们。
-- 对 IDE 和编辑器没有要求：只要能在项目目录里和 AI 对话（终端、IDE 插件、桌面应用都行），就能使用。
+### 环境要求
 
-## 让你的 AI 帮你装
+- Python >= 3.11 与 Git。
+- 自行安装并登录所用 AI 代理（Claude Code、Codex、Antigravity、Junie 等）；不限 IDE 或终端。
 
-在用 AI 编程助手（Claude Code、Cursor、Codex、GitHub Copilot 等）？把下面这段粘贴给它：
+### 方式一：让 AI 自动安装
+
+将下面指令发给任意编程助手，它会按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 询问项目路径与代理组合并完成配置：
 
 ```text
 Set up shiftboss on this PC for me: https://github.com/w359405949/shiftboss - follow docs/AI_SETUP.md in that repository.
 ```
 
-它会先问你要在哪个项目启用、用哪个 AI 当派活方和执行方，再按 [docs/AI_SETUP.md](docs/AI_SETUP.md) 装好并核对。
-
-## 安装
-
-在本仓库里以可编辑模式安装：
+### 方式二：手动安装与初始化
 
 ```bash
+# 1. 在本仓库根目录以可编辑模式安装
 pip install -e .
-```
 
-## 在项目里启用
-
-这是唯一需要人手工执行的命令。在项目仓库根目录运行：
-
-```bash
+# 2. 在目标项目根目录初始化（唯一需要人手工执行的项目级命令）
+cd /path/to/your-project
 shiftboss init
 ```
 
-它会做这些事：
+`shiftboss init` 会将只读流程规则装入项目的 `shiftboss/` 目录，并在项目旁创建家目录 `<项目>.shiftboss/`（含 `hub.git` 中转仓、`control/` 控制目录、执行方工作副本与验证工作区），同时读取项目根目录的 `shiftboss.toml`（配置细则见 [DESIGN.md](DESIGN.md)）。
 
-- 把通用流程规则装进项目的 `shiftboss/` 目录（只读副本）；
-- 在项目旁边建家目录 `<项目>.shiftboss/`，里面有本地中转仓库 `hub.git`、只给派活方看的 `control/`、执行方的工作副本，以及验证工作区；
-- 读取项目根目录的 `shiftboss.toml`，各项配置的含义见 DESIGN.md 第 6 节；
-不改项目的入口文档（`CLAUDE.md`、`AGENTS.md`）：执行方每轮的派活提示词指向 `shiftboss/README.md` 第 2、4 节；派活方的会话说明由你自行指向第 2、3 节。不跑 shiftboss 的会话不读流程文档。
+## 核心命令速览（由派活方 AI 调用）
 
-`shiftboss` 的命令都要在项目工作树里运行，项目根目录按当前目录所在的工作树来认。
+所有命令均在目标项目工作树内运行：
 
-## 日常使用
+| 阶段 | 命令 | 用途 |
+| --- | --- | --- |
+| 建单 | `shiftboss taskbook new <名> --kind task\|repair\|rfc\|...` | 按子类型骨架建立任务书 |
+| 派发 | `shiftboss dispatch <名> --executor <代理> -F <交代文件>` | 切分支、同步 `main` 并拉起/续接执行方会话 |
+| 监听 | `shiftboss bell --once` / `--detach` | 推送、验证或定时心跳唤醒派活方 |
+| 看护 | `shiftboss worker-heartbeat` | 10 分钟专项检查在途乙方状态（运行/未推/中断/待核对） |
+| 查收 | `shiftboss inbox list` / `shiftboss recover --check` | 查全部交回与意外中断会话 |
+| 验收 | `shiftboss check --task <名>` / `shiftboss inspect <文件>` | 执行前台快检 / 有界读取大 JSON 原件 |
+| 合并 | `shiftboss merge <提交>` / `shiftboss merge --done <名>` | 快检合入（改检查加 `--checks-reviewed`）并收尾归档 |
+| 决策 | `shiftboss ask` / `shiftboss need` / `shiftboss todo` | 异步登记待用户决断、待补充与派活方待办 |
+| 同步 | `shiftboss bootstrap --docs-only [--check]` | 同步或核验项目内的 ShiftBoss 通用文档副本 |
 
-以下命令都由派活方（AI）自己调用，人不需要手工执行；人只需要向派活方提需求、定优先级、验收结果。列出来是为了让人看懂派活方在做什么。
+完整子命令参数运行 `shiftboss <子命令> --help`。
 
-一件事从开始到收尾：
-
-```bash
-shiftboss taskbook new <名字> --kind task --copy codex1   # 建任务书
-#   编辑 shiftboss/plans/<名字>/contract.md，写清要做什么、怎么算做到
-shiftboss taskbook set <名字> --field 调度状态=待派        # 写完标成可派
-shiftboss dispatch <名字> -m "按合同完成 2.1。"           # 派给执行方
-shiftboss bell --once                                     # 等门铃：有人推送或验证出结果时返回
-shiftboss inbox list                                      # 看哪些可以核对
-shiftboss merge origin/codex/<名字>                       # 核对通过后合并
-shiftboss merge --done <名字>                             # 收线归档
-```
-
-Codex TUI 甲方用 `shiftboss bell --detach --ignore-green --heartbeat-minutes 0` 挂起持续监听后继续其他工作；推送事件经 `codex queue` 定向投递到甲方会话，收到后运行 `shiftboss inbox list`。监听器在投递失败时保留游标重试，运行与投递记录在控制目录的 `bell-listener.log`、`bell-notify.json`。
-
-Codex 乙方共用控制目录下的 `codex-home/` 作为 `CODEX_HOME`，开启共享记忆；首次初始化只取用户的登录与模型配置，不复制甲方会话、记忆、指令或钩子。后续模型配置以该目录的 `config.toml` 为准。仍采用软隔离。
-
-其他常用命令：
-
-| 命令 | 用途 |
-| --- | --- |
-| `shiftboss inbox status` | 当前所有在办线、执行方会话与验证进度一览 |
-| `shiftboss dispatch <名字> --rework` | 打回后让执行方返工 |
-| `shiftboss verify claim <票据> <任务书>` | 把验证报出的失败关联到修复线 |
-| `shiftboss recover` | 执行方进程意外退出、常驻验证留下旧锁时把它们接回来 |
-| `shiftboss regen` | 按项目的生成计划重新生成派生物并跑一遍闸（平时由常驻验证跑） |
-| `shiftboss bootstrap --check` | 只读核验家目录、工作副本与项目里的流程规则副本，缺项就报告 |
-
-各子命令的完整参数用 `shiftboss <子命令> --help` 查看。
-
-### 简报完整显示
-
-`shiftboss brief` 与回复结束钩子统一将最新完整简报原子写入控制目录 `BRIEF.md` 作为跨 CLI 兜底记录；支持展示钩子输出的 CLI 同时在终端完整显示当前问题，不支持直接展示的 CLI（如 Antigravity TUI）不强求终端输出。已归档修复的旧红保留在巡检原记录。包含修复的版本再报红时，该次回显进入当前问题。页面性能仅显示按中位耗时降序排列的最慢 3 页。阶段文档仍由派活方维护为简短、准确的重心说明；显示层不替它删减正文。
-
-简报按会话与当前前置条件显示任务状态。「在跑」统计正在执行的会话。「待输入终端」显示仍打开并等待输入的执行方副本。「排队」里的「就绪」包含可首派和可续派的任务，「阻塞」列出前置条件、待议、会话中断等原因。可处理的交回进入「待核对」，已合入且可以结案的任务进入「待收尾」。
-
-页面红按路由计数。「已认领」显示仍在办的责任任务书，执行与阻塞情况看对应任务在「在跑」或「排队」中的状态。
-
-派活方待办也显示「就绪」和「阻塞」，按等待来源汇总并逐条列出缺少的结果。待办的等待条件只约束该项跟进，任务调度以任务书前置和会话状态为准。发布门铃只说明发布条件已经满足。仍待原页面、工具闸或 Web 导出回执时，用 `shiftboss todo wait T1 --on 页面巡检 --reason "等原商店配置页的正式回执"` 登记。新建待办时可在 `todo add` 直接传入同一组选项。收到实际结果后可直接按正文办理，或者用 `shiftboss todo ready T1` 解除阻塞。原触发条件和门铃通知记录继续有效。
-
-### 阶段进度表
-
-`control/PHASE.md` 的进度节以「进度表」结尾的二级标题开头，第一张表给出汇总。简报显示汇总和文档更新时间，分项与核对记录见阶段原文。
-
-## 目录
-
-采用 Python 打包指南推荐的 src 布局：包源码放在 `src/` 下，未安装时不会误导入仓库里的源码。
+## 仓库目录与权威文档
 
 ```text
-src/shiftboss/      包源码：命令、执行方插件、平台脚本、钩子
-src/shiftboss/docs/ 通用流程规则与任务书模板（装进项目的源）
-tools/formal/       核心工作流规则单源、Markdown 导出与可选的 Lean 验证
-tests/              测试
-DESIGN.md           设计
+src/shiftboss/      包源码：CLI 命令、执行方插件、钩子、验证与门铃
+src/shiftboss/docs/ 通用流程规则与任务书模板（装入项目的只读源）
+tools/formal/       核心工作流规则单源（Rules.lean）与 Markdown 导出脚本
+tests/              单元测试（含规则单源与钩子契约测试）
+DESIGN.md           架构与配置设计说明
 ```
 
-### 任务交付前的快速检查
-
-派活方用 `shiftboss taskbook set <任务名> --field '快速检查=["检查名"]'` 选取项目 `merge.fast_commands` 中的前台项，无额外项目脚本填 `[]`。未选择的任务拒派，未知名、重复项和后台项拒绝写入。
-
-`shiftboss taskbook show <任务名> --checks` 显示登记的实际命令；`shiftboss check --list` 显示本次改动下会运行或跳过的项，不执行脚本。`shiftboss check` 按当前分支识别任务，合并按冻结提交识别任务；有多个归属时用 `--task <任务名>` 指定。共同结构守卫始终保留，项目项还须命中自己的 `when`；后台完整检查沿原登记运行。
-
-前台登记项可用 `idle_timeout_seconds` 指定非负整数秒数；省略保留原无输出守卫，`0` 表示不设无输出超时，等待真实退出。普通 tsc 编译项设为 `0`，不设总时长限制；自写工具继续使用原守卫。 该编译项失败时返回完整诊断，不截取末尾行；真实非零退出码仍拒收。
+| 文档 | 内容 |
+| --- | --- |
+| [src/shiftboss/docs/README.md](src/shiftboss/docs/README.md) | 派活方与执行方核心工作流规则（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
+| [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束、写法与沟通协议 |
+| [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
+| [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与执行方段内边界 |
+| [docs/formal/README.md](docs/formal/README.md) | 规则单源维护与可选 Lean 验证说明 |
