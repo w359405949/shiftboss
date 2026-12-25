@@ -17,6 +17,7 @@
 | [`TEMPLATE.md`](TEMPLATE.md)、[`templates/`](templates/) | 任务书格式与各子类型骨架 |
 | [`DONE.md`](DONE.md) | 完成标准：段内能做什么、怎么算做成 |
 | [`RECOVERY.md`](RECOVERY.md) | 甲方会话恢复与防重复执行说明 |
+| [`STYLE.md`](STYLE.md) | 甲方默认对话风格（默认开启，可关闭/覆盖；不作用于乙方与文档） |
 | `shiftboss taskbook` | 建、查、迁移任务书；任务书结构只由它解析 |
 | `shiftboss dispatch` | 派活、写入交代、关会话、设配额 |
 | `shiftboss inbox` | 各线状态与验证状态的唯一来源 |

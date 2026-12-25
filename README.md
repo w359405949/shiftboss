@@ -128,6 +128,7 @@ DESIGN.md           架构与配置设计说明
 | [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束与文档写法 |
 | [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
 | [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与乙方段内边界 |
+| [src/shiftboss/docs/STYLE.md](src/shiftboss/docs/STYLE.md) | 甲方默认对话风格（默认开启，用户可关闭或覆盖；不作用于乙方） |
 | [docs/INSTALL.md](docs/INSTALL.md) | 安装产物清单、目录布局、控制目录台账与宿主钩子说明 |
 | [docs/AI_SETUP.md](docs/AI_SETUP.md) | 供编程助手执行的完整自动安装剧本 |
 | [docs/formal/README.md](docs/formal/README.md) | 规则单源维护与可选 Lean 验证说明 |
