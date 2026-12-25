@@ -125,7 +125,7 @@ DESIGN.md           架构与配置设计说明
 | 文档 | 内容 |
 | --- | --- |
 | [《代理协作工作流》](src/shiftboss/docs/README.md) | 甲方与乙方核心工作流规范（由 [Rules.lean](tools/formal/Rules.lean) 单源导出） |
-| [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束、写法与沟通协议 |
+| [src/shiftboss/docs/OPERATIONS.md](src/shiftboss/docs/OPERATIONS.md) | 工具入口、CLI 参数、通用开发约束与文档写法 |
 | [src/shiftboss/docs/TEMPLATE.md](src/shiftboss/docs/TEMPLATE.md) | 任务书子类型、`meta.json` 字段与合同写作规范 |
 | [src/shiftboss/docs/DONE.md](src/shiftboss/docs/DONE.md) | 五档完成标准与乙方段内边界 |
 | [docs/INSTALL.md](docs/INSTALL.md) | 安装产物清单、目录布局、控制目录台账与宿主钩子说明 |
