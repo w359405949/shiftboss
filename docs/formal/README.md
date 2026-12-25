@@ -3,7 +3,7 @@
 ## 分层单源边界
 
 - **工作流核心规则（Lean 单源主导）**：[tools/formal/Rules.lean](../../tools/formal/Rules.lean) 是工作流本体（职责定位、双方行为准则、权限边界与生命周期，即 `§1`–`§4`）的唯一规则源。修改核心条款时直接在 `Rules.lean` 的 `@original` 注释与相邻的 Lean 定义中同步维护，并保持 `@clause` 锚点与章节/条目号对齐。
-- **日常操作与参考手册（纯 Markdown 独立维护）**：[src/shiftboss/docs/OPERATIONS.md](../../src/shiftboss/docs/OPERATIONS.md) 独立维护工具入口表、目录布局（`§0`）、日常 CLI 参数与开关配置、通用开发约束（`§6`）与文档写法（`§7`），不进 Lean。独立的 `DONE.md`、`RECOVERY.md` 与任务书模板仍按原路径维护。
+- **日常操作与参考手册（纯 Markdown 独立维护）**：[src/shiftboss/docs/OPERATIONS.md](../../src/shiftboss/docs/OPERATIONS.md) 独立维护工具入口与目录布局（`§1`）、命令/配置与操作细则（`§2`）、通用开发约束（`§3`）与写法/沟通协议（`§4`），不进 Lean。独立的 `DONE.md`、`RECOVERY.md` 与任务书模板仍按原路径维护。
 
 ## 导出阅读视图与一致性检查
 

@@ -69,19 +69,19 @@ class FormalWorkflowSingleSourceTests(unittest.TestCase):
         workflow_sections = parse_workflow_sections(WORKFLOW_DOC.read_text(encoding="utf-8"))
         operations_sections = parse_workflow_sections(OPERATIONS_DOC.read_text(encoding="utf-8"))
 
-        for section_id in ("0", "6", "7"):
+        for section_id in ("0", "5", "6", "7"):
             self.assertNotIn(
                 section_id,
                 workflow_sections,
-                f"Section {section_id} should live in OPERATIONS.md rather than Rules.lean",
+                f"Section {section_id} should not live in Rules.lean",
             )
+
+        for section_id in ("1", "2", "3", "4"):
             self.assertIn(
                 section_id,
                 operations_sections,
                 f"Section {section_id} missing from OPERATIONS.md",
             )
-
-        for section_id in ("1", "2", "3", "4"):
             self.assertIn(
                 section_id,
                 workflow_sections,
