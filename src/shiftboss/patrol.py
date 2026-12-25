@@ -38,7 +38,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -63,45 +62,8 @@ AUTOMERGE_INTERVAL = 120   # 自动合入至多每两分钟查一次
 YIELD_POLL = 30   # 发布落后时每隔多少秒再看一次；定时支线的轮询间隔
 # 用户定 D68：页面核对优先级低于开发线；1 分钟负载达到此值时巡检逐页暂停、定时项本轮跳过。
 HIGH_LOAD = 20
-# 宿主机自动降频（纯 CPU 基准慢于常速基准此倍数）：巡检与定时项暂停，中途触发的样本丢弃不入报告。
-CPU_THROTTLE_RATIO = 1.8
-CPU_PROBE_ITERATIONS = 80_000
 PUBLISH_LAG = 3600   # main 上未发布的产品改动最早一条超过此秒数即算发布落后，巡检暂停
 MIN_FREE_BYTES = 5 * 2**30   # 磁盘剩余低于此值即停：逐页证据会累积，写满会拖垮全部执行方与常驻验证
-
-
-def cpu_probe_ms() -> float:
-    """双样本取最小值的纯 CPU 基准计时（毫秒），在无 cpufreq 的 WSL2 下识别宿主机降频。"""
-    samples = []
-    for _ in range(2):
-        started = time.perf_counter()
-        hashlib.pbkdf2_hmac("sha256", b"shiftboss", b"probe", CPU_PROBE_ITERATIONS)
-        samples.append((time.perf_counter() - started) * 1000)
-    return min(samples)
-
-
-def cpu_throttle_ratio(directory: Path) -> float | None:
-    """返回当前相对常速基准的降频倍数；未降频返回 None。"""
-    probe = cpu_probe_ms()
-    if probe <= 0:
-        return None
-    path = directory / "cpu-baseline.json"
-    data = read_state(path) or {}
-    baseline = data.get("baseline_ms")
-    if not isinstance(baseline, (int, float)) or baseline <= 0 or probe < baseline:
-        write_state(path, {"baseline_ms": round(probe, 3), "updated": now()})
-        return None
-    ratio = probe / baseline
-    return ratio if ratio >= CPU_THROTTLE_RATIO else None
-
-
-def discard_log(log: Path) -> None:
-    """降频期间产出的无效日志直接清理，不写入状态、性能记录或报告。"""
-    log.unlink(missing_ok=True)
-    log.with_name(log.name + ".progress").unlink(missing_ok=True)
-    parts = log.with_name(log.name + ".parts")
-    if parts.is_dir():
-        shutil.rmtree(parts, ignore_errors=True)
 
 
 def interpreter(command: list[str]) -> list[str]:
@@ -231,9 +193,6 @@ class Patrol:
         if (load := os.getloadavg()[0]) >= HIGH_LOAD:
             self.state["periodic_yield"] = f"{now()} 负载 {load:.0f} ≥ {HIGH_LOAD}，本轮跳过"; self.save()
             return
-        if (ratio := self.cpu_throttle_ratio()) is not None:
-            self.state["periodic_yield"] = f"{now()} CPU 降频（{ratio:.1f}× 基准），本轮跳过"; self.save()
-            return
         self.state.pop("periodic_yield", None)
         workspace = self.periodic_workspace
         marker = workspace / ".git/shiftboss-patrol-owned"
@@ -257,10 +216,6 @@ class Patrol:
                 handle.write(f"{now()} {name} @ {sha}\n$ {subprocess.list2cmdline(item['run'])}\n")
                 handle.flush()
                 code = run_until_idle(interpreter(item["run"]), workspace, handle, env)
-            if (ratio := self.cpu_throttle_ratio()) is not None:
-                discard_log(log)
-                self.state["periodic_yield"] = f"{now()} CPU 降频（{ratio:.1f}× 基准），丢弃本轮样本"; self.save()
-                return
             skipped = code != 0 and code == item.get("skip_exit_code")
             red = code != 0 and not skipped
             previous_first = previous.get("first")
@@ -359,17 +314,12 @@ class Patrol:
                     check=False).stdout.split()
         return bool(times) and time.time() - int(times[-1]) > PUBLISH_LAG
 
-    def cpu_throttle_ratio(self) -> float | None:
-        return cpu_throttle_ratio(self.directory)
-
     def wait_reason(self) -> str | None:
         if self.publication_lag():
             return "发布落后"
         load = os.getloadavg()[0]
         if load >= HIGH_LOAD:
             return f"负载 {load:.0f} ≥ {HIGH_LOAD}，让开发线"
-        if (ratio := self.cpu_throttle_ratio()) is not None:
-            return f"CPU 降频（{ratio:.1f}× 基准），暂停巡检"
         return None
 
     def yield_to_verify(self, stop: Path) -> None:
@@ -428,16 +378,9 @@ class Patrol:
                             break   # 发布已前进：换新发布另排一遍，未核的页仍按最久未核排在前面
                         self.state.update(position=index + 1, route=route); self.save()
                         code, log = self.check(policy["check"], route, index)
-                        # 运行中途宿主机降频：样本无效，丢弃日志且不写入红单/性能记录，恢复常速后重核本页。
-                        if self.cpu_throttle_ratio() is not None:
-                            discard_log(log)
-                            continue
                         # 读不出任何页面失败原因的失败（浏览器连接断开等）按偶发故障当场重试一次。
                         if code and not reason_kinds(log):
                             code, log = self.check(policy["check"], route, index)
-                            if self.cpu_throttle_ratio() is not None:
-                                discard_log(log)
-                                continue
                         self.record(route, code, log, sha)
                         break
                     if stop.exists() or release_changed:
