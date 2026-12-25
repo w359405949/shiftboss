@@ -90,7 +90,7 @@ SUBTYPE_SIGNALS = (("perf", ("五组成对", "CPU 剖面", "首次可见完成")
 # **这一轮的交代走 `-m` / `-F`**：写进任务书的轮次记录小节并提交推送，
 # 执行方从任务书里读到。第 4 节已经写明「轮次记录小节末尾有交代就照读」，
 # 所以这里也不需要提示它去看。
-WORKFLOW = f"按 {PROJECT_DIR}/README.md 第 2、4 节"
+WORKFLOW = f"按 {PROJECT_DIR}/README.md 第 1、3 节"
 STANDING_PROMPT = f"开始新任务：{WORKFLOW}读 {{taskbook}}。"
 
 # **新一轮，不是「继续」。** 只在执行方交回停下之后才派：它带着历史回来开新的一轮，
@@ -942,7 +942,7 @@ def _main(argv: list[str] | None = None) -> int:
     # 缺项目配置时各项静默取中性缺省，派出去的线会带着错的路径跑；配置由派活方生成（README 3.0）。
     from shiftboss import config
     if args.taskbook and not (args.close or args.recover) and (path := config.missing()):
-        print(f"缺项目配置 {path}：先按 shiftboss/README.md 3.0 生成再派")
+        print(f"缺项目配置 {path}：先按 shiftboss/README.md 2.3 生成再派")
         return 2
 
     # **交代里带反引号就要走 `-F`。** 命令行是经 shell 的：没引起来的反引号是命令

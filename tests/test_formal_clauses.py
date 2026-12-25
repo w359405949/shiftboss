@@ -81,7 +81,7 @@ class FormalWorkflowSingleSourceTests(unittest.TestCase):
                 f"Section {section_id} missing from OPERATIONS.md",
             )
 
-        for section_id in ("1", "2", "3", "4", "5"):
+        for section_id in ("1", "2", "3", "4"):
             self.assertIn(
                 section_id,
                 workflow_sections,

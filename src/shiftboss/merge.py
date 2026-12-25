@@ -1223,7 +1223,7 @@ def report_failure_state() -> None:
             count = len([name for name in conflicts.split("\0") if name])
             print(f"当前状态：存在 MERGE_HEAD，合并尚未提交；未解决冲突 {count} 个。", file=sys.stderr)
             mark_merge_failed(REPO, "shiftboss merge 失败后留下的合并现场；用 shiftboss merge --finish 或 git merge --abort 收尾")
-            print("下一步：未解决冲突时 git merge --abort 撤回并打回该线重新合并（shiftboss/README.md 2.3）；"
+            print("下一步：未解决冲突时 git merge --abort 撤回并打回该线重新合并（shiftboss/README.md 1.2）；"
                   "快速检查失败时修正后用新进程运行 shiftboss merge --finish HEAD。",
                   file=sys.stderr)
         else:

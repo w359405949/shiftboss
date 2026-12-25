@@ -25,13 +25,13 @@ class ContextRefreshHooks(unittest.TestCase):
         (self.repo / 'README.md').write_text('Current project boundary: preserve user data.\n')
         (self.repo / 'shiftboss').mkdir()
         (self.repo / 'shiftboss/README.md').write_text(
-            '### 2.0 节奏\nExisting finite results are reused.\n'
-            '### 2.1 甲方\nOnly dispatchers merge.\n'
-            '### 3.0 基础设施\nCheck idle dispatch when running is zero.\n'
-            '### 3.5 待议\nShow pending tasks in brief.\n'
-            '### 3.7 待办与空闲工作\nContinue authorized work automatically.\n'
-            '### 4.3 写权\nDisposable outputs may be deleted.\n'
-            '### 5.1 判据\nMachine-checkable rules use scripts.\n')
+            '### 1.2 系统底线与节奏\nExisting finite results are reused.\n'
+            '### 2.1 立项、优先级与派发\nOnly dispatchers merge.\n'
+            '### 2.2 验收、合并与待议\nShow pending tasks in brief.\n'
+            '### 2.3 后台设施与唤醒闭环\nCheck idle dispatch when running is zero.\n'
+            '### 2.4 与用户交互\nContinue authorized work automatically.\n'
+            '### 3.2 权限、卡住与证据红线\nDisposable outputs may be deleted.\n'
+            '## 4. 质量与轻量协作准则\nMachine-checkable rules use scripts.\n')
         self.payload = {'hook_event_name': 'SessionStart', 'session_id': 'owner',
                         'cwd': str(self.repo), 'source': 'compact'}
         for mock in (patch.object(config, 'control_dir', return_value=self.control),

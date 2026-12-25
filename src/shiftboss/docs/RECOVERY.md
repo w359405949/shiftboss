@@ -38,7 +38,7 @@ python -m shiftboss.hooks.context_refresh --repo /absolute/project --install-hoo
 
 安装幂等并保留现有处理器，只在 `compact|resume` 上运行；不同时登记 `PostCompact`，
 以免一次压缩重复注入。范围限定为已认领甲方及项目根或父目录，执行副本不读取甲方私有状态。
-处理器每次先从磁盘读取并完整注入 `control/PHASE.md`，再读取 `AGENTS.md`、项目 `README.md` 和协作规则第 2.1、5.1、2.0、4.3 节，
+处理器每次先从磁盘读取并完整注入 `control/PHASE.md`，再读取 `AGENTS.md`、项目 `README.md` 和协作规则第 1.2、2.1–2.4、3.2、4 节，
 将原文与未关闭任务的当前任务书入口、待办及正常验证阶段一并作为 `additionalContext` 返回。
 不另外维护手写交接摘要，不扫描历史会话、归档日志或运行耗时收件箱。
 

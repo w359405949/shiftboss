@@ -19,7 +19,7 @@ MODULE = "shiftboss.hooks.context_refresh"
 CONTEXT_NAME = "CONTEXT.md"
 MAX_BYTES = 36_000
 DOCUMENT_BYTES = 256_000
-WORKFLOW_SECTIONS = ("2.1", "3.5", "3.7", "3.0", "5.1", "2.0", "4.3")
+WORKFLOW_SECTIONS = ("1.2", "2.1", "2.2", "2.3", "2.4", "3.2", "4")
 
 
 def write_context_file(directory: Path, context: str) -> Path:
@@ -35,7 +35,7 @@ def write_context_file(directory: Path, context: str) -> Path:
 def section(text: str, number: str) -> str | None:
     headings = list(re.finditer(r"^(#{1,6})\s+(\S+).*?$", text, re.MULTILINE))
     for index, heading in enumerate(headings):
-        if heading[2] != number:
+        if heading[2].rstrip(".") != number.rstrip("."):
             continue
         end = next((h.start() for h in headings[index + 1:] if len(h[1]) <= len(heading[1])), len(text))
         return text[heading.start():end].strip()
